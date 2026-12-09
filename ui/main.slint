@@ -67,7 +67,7 @@ export component AppWindow inherits Window {
                 height: 76px;
                 Image { x: 20px; y: 24px; width: 27px; height: 27px; source: @image-url("icons/search.svg"); }
                 TouchArea {
-                    width: 58px;
+                    x: 0px; y: 0px; width: 58px; height: parent.height;
                     moved => { if self.pressed { root.drag-window((self.mouse-x - self.pressed-x) / 1px,(self.mouse-y - self.pressed-y) / 1px); } }
                 }
                 Rectangle {
