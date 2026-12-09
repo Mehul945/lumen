@@ -1,4 +1,5 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+use i_slint_backend_winit::WinitWindowAccessor;
 use lumen::{
     actions,
     engine::{Hit, Index},
@@ -34,7 +35,39 @@ enum Work {
 type Pending = Arc<Mutex<Option<(String, String, u64)>>>;
 
 fn ui_status(weak: &slint::Weak<AppWindow>, text: String) {
-    let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(text.into()));
+    let _ = weak.upgrade_in_event_loop(move |ui| {
+        if ["failed", "unavailable", "Cannot", "Could not"]
+            .iter()
+            .any(|s| text.contains(s))
+        {
+            ui.set_notification(text.clone().into());
+        }
+        ui.set_status(text.into());
+    });
+}
+
+fn show_palette(ui: &AppWindow, center: bool) {
+    let _ = ui.show();
+    ui.window().with_winit_window(|window| {
+        if center {
+            if let Some(monitor) = window
+                .current_monitor()
+                .or_else(|| window.primary_monitor())
+            {
+                let size = monitor.size();
+                let origin = monitor.position();
+                let panel = window.outer_size();
+                window.set_outer_position(
+                    i_slint_backend_winit::winit::dpi::PhysicalPosition::new(
+                        origin.x + (size.width as i32 - panel.width as i32) / 2,
+                        origin.y + (size.height as i32 / 5),
+                    ),
+                );
+            }
+        }
+        window.focus_window();
+    });
+    ui.invoke_focus_search();
 }
 
 fn watch_tree(
@@ -156,20 +189,41 @@ fn start_worker(
                             if gen.load(Ordering::Relaxed) != g {
                                 return;
                             }
+                            let mut offset = 6;
                             let rows = hits
                                 .iter()
-                                .map(|h| SearchItem {
-                                    title: h.name.clone().into(),
-                                    subtitle: h.detail.clone().into(),
-                                    kind: h.kind.clone().into(),
-                                    glyph: match h.kind.as_str() {
-                                        "App" => "◈",
-                                        "Folder" => "▣",
-                                        "Answer" => "=",
-                                        "Web" => "◎",
-                                        _ => "▤",
+                                .enumerate()
+                                .map(|(i, h)| {
+                                    let section = if i == 0 {
+                                        "Top Hit"
+                                    } else if i == 1 || hits[i - 1].kind != h.kind {
+                                        match h.kind.as_str() {
+                                            "App" => "Applications",
+                                            "Folder" => "Folders",
+                                            "Answer" => "Answers",
+                                            "Web" => "Search the Web",
+                                            _ => "Documents",
+                                        }
+                                    } else {
+                                        ""
+                                    };
+                                    let row_offset = offset;
+                                    offset += if section.is_empty() { 44 } else { 66 };
+                                    SearchItem {
+                                        title: h.name.clone().into(),
+                                        subtitle: h.detail.clone().into(),
+                                        kind: h.kind.clone().into(),
+                                        glyph: match h.kind.as_str() {
+                                            "App" => "◈",
+                                            "Folder" => "▣",
+                                            "Answer" => "=",
+                                            "Web" => "◎",
+                                            _ => "▤",
+                                        }
+                                        .into(),
+                                        section: section.into(),
+                                        offset: row_offset,
                                     }
-                                    .into(),
                                 })
                                 .collect::<Vec<_>>();
                             ui.set_results(ModelRc::new(VecModel::from(rows)));
@@ -365,7 +419,7 @@ thread_local! { static RESULTS: RefCell<Vec<Hit>> = const { RefCell::new(Vec::ne
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().any(|a| a == "--help") {
-        println!("Lumen 0.1.0\nNative local search. Alt+Space opens/hides.\n--toggle: toggle existing instance\n--root PATH: select indexed folder\nLUMEN_DATA_DIR: override settings/index directory");
+        println!("Lumen 0.2.0\nNative local search. Alt+Space opens/hides.\n--toggle: toggle existing instance\n--root PATH: select indexed folder\nLUMEN_DATA_DIR: override settings/index directory");
         return Ok(());
     }
     let listener = match TcpListener::bind("127.0.0.1:38471") {
@@ -409,8 +463,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if ui.window().is_visible() {
                         let _ = ui.hide();
                     } else {
-                        let _ = ui.show();
-                        ui.invoke_focus_search();
+                        show_palette(&ui, false);
                     }
                 });
             }
@@ -428,6 +481,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         *p.lock().unwrap() = Some((q.to_string(), f.to_string(), id));
         let _ = t.try_send(Work::Wake);
         if let Some(ui) = weak.upgrade() {
+            ui.set_notification("".into());
             ui.set_preview_body("Loading preview…".into());
         }
     });
@@ -445,6 +499,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let Some(h) = RESULTS.with(|r| r.borrow().get(i.max(0) as usize).cloned()) else {
                 return;
             };
+            if action == 1 && matches!(h.kind.as_str(), "Answer" | "Web") {
+                return;
+            }
             let result = if action == 2 {
                 actions::copy(&h.path)
             } else {
@@ -453,19 +510,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(ui) = weak.upgrade() {
                 match result {
                     Ok(()) => {
-                        ui.set_status(
-                            if action == 2 || h.kind == "Answer" {
-                                "Copied to clipboard"
-                            } else {
-                                "Opened with default application"
-                            }
-                            .into(),
-                        );
+                        let message = if action == 2 || h.kind == "Answer" {
+                            "Copied to clipboard"
+                        } else {
+                            "Opened with default application"
+                        };
+                        ui.set_status(message.into());
+                        ui.set_notification(message.into());
+                        if action < 2 && h.kind != "Answer" {
+                            let _ = ui.hide();
+                        }
                         if action == 0 {
                             let _ = t.try_send(Work::Used(h.path));
                         }
                     }
-                    Err(e) => ui.set_status(e.into()),
+                    Err(e) => {
+                        ui.set_notification(e.clone().into());
+                        ui.set_status(e.into());
+                    }
                 }
             }
         };
@@ -493,6 +555,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = slint::quit_event_loop();
     });
     let weak = ui.as_weak();
+    ui.on_drag_window(move |dx, dy| {
+        if let Some(ui) = weak.upgrade() {
+            let p = ui.window().position();
+            ui.window().set_position(slint::PhysicalPosition::new(
+                p.x + dx.round() as i32,
+                p.y + dy.round() as i32,
+            ));
+        }
+    });
+    let weak = ui.as_weak();
     ui.window().on_close_requested(move || {
         if let Some(ui) = weak.upgrade() {
             let _ = ui.hide();
@@ -517,8 +589,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         if ui.window().is_visible() {
                             let _ = ui.hide();
                         } else {
-                            let _ = ui.show();
-                            ui.invoke_focus_search();
+                            show_palette(&ui, false);
                         }
                     });
                 }
@@ -532,8 +603,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     start_worker(ui.as_weak(), tx, rx, pending, generation, config);
     ui.invoke_search("".into(), "All".into());
-    ui.show()?;
-    ui.invoke_focus_search();
+    show_palette(&ui, true);
     slint::run_event_loop_until_quit()?;
     drop(manager);
     Ok(())

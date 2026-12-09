@@ -1,38 +1,41 @@
 import { LineEdit, Button, ScrollView, AboutSlint } from "std-widgets.slint";
-
-export struct SearchItem { title: string, subtitle: string, kind: string, glyph: string }
-
-component Pill inherits Rectangle {
-    in property <string> label;
-    in property <bool> active;
-    callback clicked;
-    width: 76px; height: 30px;
-    border-radius: 7px;
-    background: active ? #e7efff : touch.has-hover ? #edf1f6 : transparent;
-    Text { text: label; color: active ? #315fb9 : #68798a; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
-    touch := TouchArea { clicked => { root.clicked(); } }
+export struct SearchItem { title: string, subtitle: string, kind: string, glyph: string, section: string, offset: int }
+component ItemIcon inherits Image {
+    in property <string> kind;
+    source: kind == "App" ? @image-url("icons/app.svg") : kind == "Folder" ? @image-url("icons/folder.svg") : kind == "Answer" ? @image-url("icons/calculator.svg") : kind == "Web" ? @image-url("icons/web.svg") : @image-url("icons/document.svg");
+    image-fit: contain;
 }
-
+component QuietButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: 26px; border-radius: 5px;
+    background: active ? #dcdce3 : area.has-hover && enabled ? #e3e3e9 : transparent;
+    Text { text: root.label; color: !root.enabled ? #b0b0b8 : #62626c; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+    area := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
 export component AppWindow inherits Window {
     title: "Lumen";
-    preferred-width: 940px; preferred-height: 640px;
-    min-width: 780px; min-height: 560px;
-    background: #f8fafc;
-    default-font-family: "DejaVu Sans";
-    default-font-size: 13px;
+    width: 708px; height: expanded ? 510px : 104px;
+    no-frame: true; always-on-top: true; background: transparent;
+    default-font-family: "DejaVu Sans"; default-font-size: 13px;
     in-out property <string> query;
     in-out property <string> root-path;
     in property <[SearchItem]> results;
     in-out property <int> selected: 0;
     in property <string> status: "Starting local index…";
+    in property <string> notification;
     in property <string> timing;
-    in property <string> preview-title: "A little more focus.";
-    in property <string> preview-body: "Find an app, a file, or an answer.\nEverything starts with a few letters.";
+    in property <string> preview-title;
+    in property <string> preview-body;
     in property <string> preview-path;
     in property <string> shortcut-status: "Alt+Space";
     in-out property <string> filter: "All";
     in-out property <bool> settings-open: false;
     in-out property <bool> about-open: false;
+    property <bool> expanded: query != "" || filter != "All" || settings-open || about-open;
+    property <string> selected-kind: results.length > 0 ? results[max(0,selected)].kind : "";
     callback search(string, string);
     callback choose(int);
     callback activate(int);
@@ -42,159 +45,187 @@ export component AppWindow inherits Window {
     callback reindex;
     callback dismiss;
     callback quit;
+    callback drag-window(float, float);
     callback focus-search;
     focus-search => { input.focus(); }
-
-    VerticalLayout {
-        width: parent.width; height: parent.height;
-        spacing: 0px;
-        Rectangle {
-            height: 40px; background: #edf2f8;
-            HorizontalLayout {
-                padding-left: 22px; padding-right: 18px; spacing: 10px;
-                Text { text: "◈"; color: #3868c8; font-size: 22px; width: 22px; }
-                Text { text: "Lumen"; color: #17283a; font-weight: 700; }
-                Rectangle { horizontal-stretch: 1; }
-                Text { text: "Local search, at your fingertips"; color: #68798a; font-size: 12px; }
-                Rectangle { width: 12px; }
-                Button { text: "Settings"; clicked => { root.settings-open = !root.settings-open; } }
-                Button { text: "About"; clicked => { root.about-open = true; } }
-                Button { text: "Hide"; clicked => { root.dismiss(); } }
-            }
-        }
-        Rectangle {
-            height: 92px;
-            HorizontalLayout {
-                padding: 22px; spacing: 18px;
-                Text { text: "⌕"; font-size: 34px; color: #3868c8; width: 30px; }
-                input := LineEdit {
-                    text <=> root.query;
-                    placeholder-text: "Search apps, files, or type a calculation…";
-                    font-size: 21px;
-                    edited => { root.selected = 0; root.search(root.query, root.filter); }
-                    accepted => { root.activate(root.selected); }
-                    key-pressed(event) => {
-                        if event.text == Key.DownArrow { root.selected = min(root.selected + 1, root.results.length - 1); root.choose(root.selected); return accept; }
-                        if event.text == Key.UpArrow { root.selected = max(root.selected - 1, 0); root.choose(root.selected); return accept; }
-                        if event.text == Key.Escape { root.dismiss(); return accept; }
-                        if event.modifiers.control && (event.text == "1" || event.text == "2" || event.text == "3" || event.text == "4") {
-                            root.filter = event.text == "1" ? "All" : event.text == "2" ? "App" : event.text == "3" ? "File" : "Folder";
-                            root.selected = 0; root.search(root.query,root.filter); return accept;
-                        }
-                        if event.modifiers.control && event.text == "o" { root.reveal(root.selected); return accept; }
-                        if event.modifiers.control && event.modifiers.shift && (event.text == "C" || event.text == "c") { root.copy-path(root.selected); return accept; }
-                        return reject;
-                    }
-                }
-            }
-        }
-        if root.settings-open: Rectangle {
-            height: 106px; background: #edf2f8;
-            VerticalLayout {
-                padding: 12px; spacing: 8px;
-                HorizontalLayout {
-                    spacing: 8px;
-                    Text { text: "Search folder"; width: 100px; color: #17283a; }
-                    LineEdit { text <=> root.root-path; }
-                    Button { text: "Save & index"; clicked => { root.save-root(root.root-path); } }
-                    Button { text: "Reindex"; clicked => { root.reindex(); } }
-                    Button { text: "Quit"; clicked => { root.quit(); } }
-                }
-                Text { text: root.shortcut-status + "  •  Hidden and build folders are excluded. Previews load on selection."; color: #68798a; font-size: 12px; }
-            }
-        }
-        Rectangle {
-            height: 45px;
-            HorizontalLayout {
-                padding-left: 20px; padding-right: 20px; spacing: 6px;
-                for f in ["All", "App", "File", "Folder"]: Pill {
-                    label: f == "App" ? "Apps" : f == "File" ? "Files" : f == "Folder" ? "Folders" : f;
-                    active: root.filter == f;
-                    clicked => { root.filter = f; root.selected = 0; root.search(root.query, f); input.focus(); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                Text { text: root.timing; color: #68798a; font-size: 11px; }
-            }
-        }
-        Rectangle { height: 1px; background: #dce4ed; }
-        HorizontalLayout {
+    // Layered static alpha shapes approximate a soft shadow in the software renderer.
+    for spread in [12,9,6,3,0]: Rectangle {
+        x: 14px - spread * 1px; y: 15px - spread * 0.6px;
+        width: parent.width - 28px + spread * 2px;
+        height: parent.height - 28px + spread * 1.2px;
+        border-radius: 13px + spread * 1px; background: #00000009;
+    }
+    panel := Rectangle {
+        x: 14px; y: 10px; width: parent.width - 28px; height: parent.height - 28px;
+        background: #f1f1f4fa;
+        border-radius: 13px; border-width: 1px; border-color: #ffffffe0;
+        clip: true;
+        VerticalLayout {
             spacing: 0px;
             Rectangle {
-                width: parent.width * 0.58;
-                ScrollView {
-                    viewport-y: -max(0px, (root.selected + 1) * 65px - self.height + 20px);
-                    VerticalLayout {
-                        padding: 10px; spacing: 3px;
-                        for item[i] in root.results: Rectangle {
-                            height: 62px; border-radius: 8px;
-                            background: root.selected == i ? #e7efff : area.has-hover ? #edf2f8 : transparent;
-                            HorizontalLayout {
-                                padding: 10px; spacing: 12px;
-                                Rectangle {
-                                    width: 36px; height: 36px; border-radius: 9px; background: root.selected == i ? #d4e2ff : #edf2f8;
-                                    Text { text: item.glyph; color: #3868c8; font-size: 20px; horizontal-alignment: center; vertical-alignment: center; }
-                                }
-                                VerticalLayout {
-                                    spacing: 4px;
-                                    Text { text: item.title; color: #17283a; font-size: 14px; font-weight: 600; overflow: elide; }
-                                    Text { text: item.subtitle; color: #68798a; font-size: 11px; overflow: elide; }
-                                }
-                                Text { text: item.kind; color: #68798a; font-size: 11px; width: 44px; }
-                            }
-                            area := TouchArea {
-                                clicked => { root.selected = i; root.choose(i); input.focus(); }
-                                double-clicked => { root.activate(i); }
-                            }
+                height: 76px;
+                Image { x: 20px; y: 24px; width: 27px; height: 27px; source: @image-url("icons/search.svg"); }
+                TouchArea {
+                    width: 58px;
+                    moved => { if self.pressed { root.drag-window((self.mouse-x - self.pressed-x) / 1px,(self.mouse-y - self.pressed-y) / 1px); } }
+                }
+                Rectangle {
+                    x: 60px; y: 10px; width: parent.width - 119px; height: 56px;
+                    clip: true;
+                    Text { text: root.query == "" ? "Spotlight Search" : ""; color: #92929b; font-size: 26px; vertical-alignment: center; horizontal-alignment: left; accessible-role: none; }
+                    input := TextInput {
+                        property <length> computed-x;
+                        x: min(0px,max(parent.width - self.width - 2px,self.computed-x));
+                        width: max(parent.width - 2px,self.preferred-width);
+                        text <=> root.query; font-size: 26px; color: #252529;
+                        vertical-alignment: center; single-line: true;
+                        selection-background-color: #b6d2fb; selection-foreground-color: #252529;
+                        accessible-role: text-input; accessible-label: "Search apps and files";
+                        cursor-position-changed(position) => {
+                            if position.x + self.computed-x < 0px { self.computed-x = -position.x; }
+                            else if position.x + self.computed-x > parent.width - 3px { self.computed-x = parent.width - position.x - 3px; }
                         }
-                        Rectangle { vertical-stretch: 1; }
+                        edited => { root.selected = 0; root.settings-open = false; root.about-open = false; root.search(root.query, root.filter); }
+                        accepted => { root.activate(root.selected); }
+                        key-pressed(event) => {
+                            if event.text == Key.DownArrow { root.selected = max(0,min(root.selected + 1, root.results.length - 1)); root.choose(root.selected); return accept; }
+                            if event.text == Key.UpArrow { root.selected = max(root.selected - 1, 0); root.choose(root.selected); return accept; }
+                            if event.text == Key.Escape {
+                                if root.about-open { root.about-open = false; }
+                                else if root.settings-open { root.settings-open = false; }
+                                else { root.dismiss(); }
+                                return accept;
+                            }
+                            if event.modifiers.control && event.text == "," { root.settings-open = !root.settings-open; root.about-open = false; return accept; }
+                            if event.modifiers.control && (event.text == "1" || event.text == "2" || event.text == "3" || event.text == "4") {
+                                root.filter = event.text == "1" ? "All" : event.text == "2" ? "App" : event.text == "3" ? "File" : "Folder";
+                                root.selected = 0; root.search(root.query,root.filter); return accept;
+                            }
+                            if event.modifiers.control && event.text == "o" { root.reveal(root.selected); return accept; }
+                            if event.modifiers.control && event.modifiers.shift && (event.text == "C" || event.text == "c") { root.copy-path(root.selected); return accept; }
+                            return reject;
+                        }
                     }
                 }
+                Rectangle {
+                    x: parent.width - 48px; y: 24px; width: 28px; height: 28px;
+                    border-radius: 6px; background: options.has-hover ? #e0e0e6 : transparent;
+                    Image { x: 4px; y: 4px; width: 20px; height: 20px; source: @image-url("icons/options.svg"); }
+                    options := TouchArea { clicked => { root.settings-open = !root.settings-open; root.about-open = false; input.focus(); } }
+                }
             }
-            Rectangle { width: 1px; background: #dce4ed; }
-            Rectangle {
-                horizontal-stretch: 4; background: #f1f5fa;
-                VerticalLayout {
-                    padding: 22px; spacing: 14px;
-                    Text { text: "Preview"; color: #68798a; font-size: 12px; }
-                    Text { text: root.preview-title; color: #17283a; font-size: 21px; font-weight: 600; wrap: word-wrap; }
-                    Text { text: root.preview-path; color: #68798a; font-size: 11px; wrap: char-wrap; }
-                    Rectangle { height: 1px; background: #dce4ed; }
+            if root.expanded: Rectangle { height: 1px; background: #d5d5db; }
+            if root.expanded && !root.settings-open && !root.about-open: Rectangle {
+                height: 33px;
+                HorizontalLayout {
+                    padding-left: 10px; padding-right: 12px; spacing: 2px;
+                    for f in ["All", "App", "File", "Folder"]: QuietButton {
+                        width: 58px;
+                        label: f == "App" ? "Apps" : f == "File" ? "Files" : f == "Folder" ? "Folders" : f;
+                        active: root.filter == f;
+                        clicked => { root.filter = f; root.selected = 0; root.search(root.query,f); input.focus(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text { text: "Lumen"; font-size: 10px; color: #92929b; vertical-alignment: center; }
+                }
+            }
+            if root.expanded && !root.settings-open && !root.about-open: HorizontalLayout {
+                spacing: 0px;
+                Rectangle {
+                    width: 310px;
                     ScrollView {
-                        viewport-width: self.width;
-                        Text { x: 0px; y: 0px; width: parent.width; text: root.preview-body; color: #34485c; font-size: 13px; wrap: word-wrap; vertical-alignment: top; horizontal-alignment: left; }
+                        viewport-y: -max(0px, root.results[max(0,root.selected)].offset * 1px + 66px - self.height);
+                        VerticalLayout {
+                            padding: 6px; spacing: 0px;
+                            for item[i] in root.results: Rectangle {
+                                height: item.section != "" ? 66px : 44px;
+                                if item.section != "": Text { x: 9px; y: 4px; height: 18px; text: item.section; color: #77777f; font-size: 10px; font-weight: 600; }
+                                Rectangle {
+                                    y: item.section != "" ? 22px : 0px; height: 44px; border-radius: 6px;
+                                    background: root.selected == i ? #2766db : row.has-hover ? #e3e3e9 : transparent;
+                                    ItemIcon { x: 10px; y: 10px; width: 24px; height: 24px; kind: item.kind; }
+                                    Text { x: 44px; y: 5px; width: parent.width - 53px; height: 19px; text: item.title; color: root.selected == i ? white : #252529; font-size: 12px; overflow: elide; vertical-alignment: center; }
+                                    Text {
+                                        x: 44px; y: 25px; width: parent.width - 53px; height: 14px;
+                                        text: item.kind == "App" ? "Application" : item.kind == "Answer" ? "Calculator & conversion" : item.kind == "Web" ? "Search the web" : item.subtitle;
+                                        color: root.selected == i ? #d9e7ff : #85858e; font-size: 10px; overflow: elide;
+                                    }
+                                    row := TouchArea { clicked => { root.selected = i; root.choose(i); input.focus(); } double-clicked => { root.activate(i); } }
+                                }
+                            }
+                            if root.results.length == 0: Text { text: "No results\nTry another name or filter."; color: #85858e; font-size: 12px; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; height: 120px; }
+                            Rectangle { vertical-stretch: 1; }
+                        }
                     }
-                    HorizontalLayout {
-                        spacing: 5px;
-                        Button { text: root.results.length > 0 && root.results[root.selected].kind == "Answer" ? "Copy answer" : "Open"; enabled: root.results.length > 0; clicked => { root.activate(root.selected); } }
-                        Button { text: "Reveal"; enabled: root.results.length > 0 && root.results[root.selected].kind != "Answer" && root.results[root.selected].kind != "Web"; clicked => { root.reveal(root.selected); } }
-                        Button { text: "Copy"; enabled: root.results.length > 0; clicked => { root.copy-path(root.selected); } }
+                }
+                Rectangle { width: 1px; background: #d5d5db; }
+                Rectangle {
+                    background: #f8f8fa;
+                    VerticalLayout {
+                        padding: 20px; spacing: 10px;
+                        ItemIcon { height: root.selected-kind == "Answer" ? 42px : 56px; kind: root.selected-kind; }
+                        Text { text: root.preview-title; color: #252529; font-size: root.selected-kind == "Answer" ? 31px : 17px; font-weight: 600; horizontal-alignment: center; wrap: word-wrap; }
+                        Text {
+                            text: root.selected-kind == "Answer" ? "Press Return to copy" : root.selected-kind == "App" ? "Application" : root.preview-path;
+                            color: #85858e; font-size: 10px; horizontal-alignment: center; wrap: char-wrap; max-height: 38px; overflow: elide;
+                        }
+                        Rectangle { height: 1px; background: #dedee4; }
+                        ScrollView { viewport-width: self.width; Text { x: 0px; y: 0px; width: parent.width; text: root.preview-body; color: #61616c; font-size: 11px; wrap: word-wrap; vertical-alignment: top; } }
+                        HorizontalLayout {
+                            spacing: 4px;
+                            QuietButton { label: root.selected-kind == "Answer" ? "Copy answer ↵" : "Open ↵"; enabled: root.results.length > 0; clicked => { root.activate(root.selected); } }
+                            QuietButton { label: "Reveal"; enabled: root.results.length > 0 && root.selected-kind != "Answer" && root.selected-kind != "Web"; clicked => { root.reveal(root.selected); } }
+                            QuietButton { label: "Copy"; enabled: root.results.length > 0; clicked => { root.copy-path(root.selected); } }
+                        }
                     }
                 }
             }
-        }
-        Rectangle { height: 1px; background: #dce4ed; }
-        Rectangle {
-            height: 38px;
-            HorizontalLayout {
-                padding-left: 20px; padding-right: 20px; spacing: 10px;
-                Text { text: root.status; color: #68798a; font-size: 11px; overflow: elide; }
-                Rectangle { horizontal-stretch: 1; }
-                Text { text: "↑↓ Navigate    ↵ Open    Esc Hide"; color: #68798a; font-size: 11px; }
+            if root.settings-open: Rectangle {
+                VerticalLayout {
+                    padding: 24px; spacing: 14px;
+                    HorizontalLayout {
+                        Text { text: "Search settings"; color: #252529; font-size: 18px; font-weight: 600; }
+                        Rectangle { horizontal-stretch: 1; }
+                        QuietButton { width: 55px; label: "Done"; clicked => { root.settings-open = false; input.focus(); } }
+                    }
+                    Text { text: "Search folder"; color: #61616c; font-size: 12px; }
+                    LineEdit { text <=> root.root-path; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Button { text: "Save & index"; clicked => { root.save-root(root.root-path); input.focus(); } }
+                        Button { text: "Reindex"; clicked => { root.reindex(); input.focus(); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Text { text: root.status; color: #61616c; font-size: 11px; wrap: word-wrap; }
+                    Text { text: root.timing; color: #85858e; font-size: 10px; }
+                    Text { text: root.shortcut-status + "\nCtrl+, settings    Ctrl+1–4 filters    Ctrl+O reveal\nHidden and build folders are excluded."; color: #85858e; font-size: 11px; wrap: word-wrap; }
+                    Rectangle { vertical-stretch: 1; }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        QuietButton { width: 80px; label: "About Lumen"; clicked => { root.about-open = true; root.settings-open = false; input.focus(); } }
+                        Rectangle { horizontal-stretch: 1; }
+                        QuietButton { width: 60px; label: "Hide"; clicked => { root.dismiss(); } }
+                        QuietButton { width: 60px; label: "Quit"; clicked => { root.quit(); } }
+                    }
+                }
             }
-        }
-    }
-    if root.about-open: Rectangle {
-        width: parent.width; height: parent.height; background: #17283a88;
-        TouchArea { }
-        Rectangle {
-            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
-            width: 430px; height: 280px; border-radius: 12px; background: #f8fafc;
-            VerticalLayout {
-                padding: 26px; spacing: 16px;
-                Text { text: "Lumen 0.1.0"; font-size: 24px; font-weight: 700; color: #17283a; }
-                Text { text: "Local file and app search.\nOriginal source licensed under MIT."; color: #68798a; wrap: word-wrap; }
-                AboutSlint { }
-                Button { text: "Close"; clicked => { root.about-open = false; input.focus(); } }
+            if root.about-open: Rectangle {
+                VerticalLayout {
+                    padding: 30px; spacing: 16px;
+                    Text { text: "Lumen 0.2.0"; font-size: 24px; font-weight: 600; color: #252529; horizontal-alignment: center; }
+                    Text { text: "Local file and app search.\nOriginal source licensed under MIT."; color: #77777f; horizontal-alignment: center; }
+                    AboutSlint { }
+                    QuietButton { label: "Done"; clicked => { root.about-open = false; input.focus(); } }
+                }
+            }
+            if root.expanded: Rectangle {
+                height: 28px;
+                HorizontalLayout {
+                    padding-left: 14px; padding-right: 14px; spacing: 10px;
+                    Text { text: root.notification != "" ? root.notification : "Search your computer"; color: #85858e; font-size: 10px; overflow: elide; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text { text: "↑↓ Select    ↵ Open    esc"; color: #85858e; font-size: 10px; vertical-alignment: center; }
+                }
             }
         }
     }
