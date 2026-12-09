@@ -1,0 +1,66 @@
+## spotlight-record-build.log
+   Compiling lumen v0.2.0 (/workspace/scratch/941e0f9f32b9/lumen)
+    Finished `release` profile [optimized] target(s) in 1m 11s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+
+
+## spotlight-windows-final.log
+    Blocking waiting for file lock on build directory
+   Compiling lumen v0.2.0 (/workspace/scratch/941e0f9f32b9/lumen)
+    Finished `release` profile [optimized] target(s) in 2m 00s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+
+
+## spotlight-test.log
+   Compiling lumen v0.2.0 (/workspace/scratch/941e0f9f32b9/lumen)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.54s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running unittests src/lib.rs (lumen/target/debug/build/lumen/0687da7b99128ba3/out/lumen-0687da7b99128ba3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (lumen/target/debug/build/lumen/5852509485a027d3/out/lumen-5852509485a027d3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/core.rs (lumen/target/debug/build/lumen/80b58f74eed28a5b/out/core-80b58f74eed28a5b)
+
+running 8 tests
+test arithmetic_conversions_and_safe_limits ... ok
+test invalid_root_does_not_destroy_existing_index ... ok
+test ranking_fuzzy_filters_and_usage ... ok
+test does_not_follow_symlinks ... ok
+test preview_is_bounded_and_binary_is_not_decoded ... ok
+test live_creation_rename_deletion_and_rebuild ... ok
+test persistence_exclusions_and_literal_sql_characters ... ok
+test exact_prefix_is_not_lost_behind_large_substring_candidate_set ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+   Doc-tests lumen
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+## spotlight-clippy.log
+   Compiling lumen v0.2.0 (/workspace/scratch/941e0f9f32b9/lumen)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.63s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+
+
+## spotlight-windows-clippy.log
+   Compiling lumen v0.2.0 (/workspace/scratch/941e0f9f32b9/lumen)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.07s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`

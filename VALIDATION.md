@@ -1,5 +1,32 @@
 # Release validation — 2026-12-09
 
+## v0.2 Spotlight interface revision
+
+The v0.2 release adds the compact Spotlight-style native interface described in
+STYLE.md and CHANGES-v0.2.md. The original search engine is unchanged; the search
+benchmark below remains the v0.1 engine baseline.
+
+The refreshed real Linux recording covers the collapsed bar, grouped results,
+selection, calculator/conversions, launch-and-hide, file/folder actions, live
+updates, preferences, About, Quit and show/hide. It was recorded with a
+lightweight X11 compositor so transparent corners and the static shadow are visible.
+No continuous backdrop blur or animation is added to the app.
+
+In the new small-index demo: hidden RSS 53.7 MiB; idle CPU 0.20% over 5 seconds;
+IPC show-to-visible 12.6 ms. The <50 MiB goal remains unmet. These short samples
+have the same measurement limitations described below. Windows remains cross-built
+and runtime-unverified. Updated raw evidence is in measurements/v0.2/.
+
+Additional UI checks passed for the 104 px collapsed window, empty Return not
+launching an invisible result, native drag movement, settings expansion and
+Escape ordering, and toggle visibility. Native focus activation is requested
+through Winit/the desktop manager. That activation could not be independently
+verified here: the sandbox's headless X server has no running window manager,
+and Xfwm's Xfconf service could not initialize. The UI driver explicitly focuses
+the window during its keyboard exercises.
+
+The following sections retain the original release measurements for comparison.
+
 ## Builds and checks
 
 - Native Linux x86_64 optimized release build: passed.

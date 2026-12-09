@@ -60,3 +60,12 @@ visible keyboard hints. Avoid continuous animation and redraw while hidden.
 - Small-index hidden RSS 54.2 MiB: the <50 MiB target remains unmet. Idle CPU
   0.20% in a 5-second sample; IPC show-to-visible check 23.7 ms.
 - Full measurement context and remaining feature/platform scope: VALIDATION.md.
+
+## v0.2 Spotlight styling revision
+
+The requested follow-up replaces the broad launcher window with a compact floating
+Spotlight-style bar. STYLE.md records the design choices; CHANGES-v0.2.md lists the
+resulting behavior. The new release retains the existing native search engine and
+adds collapsed/expanded search states, grouped results, static material/shadow,
+monitor centering and focus restoration. Updated builds and a real UI recording
+are included with the v0.2 release.

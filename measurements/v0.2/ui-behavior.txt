@@ -1,0 +1,6 @@
+PASS: empty palette height is 104 px including shadow margins
+PASS: empty Return keeps the palette visible
+PASS: dragging the search icon moves the native window by 80 x 30 px
+PASS: settings expands; Escape closes settings before hiding
+PASS: toggle restores window visibility
+NOT VERIFIED: native focus activation requires a window manager; Xfwm could not initialize Xfconf in this sandbox

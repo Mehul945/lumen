@@ -1,0 +1,86 @@
+[
+  [
+    1.8679997992876451e-06,
+    "Lumen 0.2 \u2022 A Spotlight-style search bar, built in native Rust"
+  ],
+  [
+    2.532452280999678,
+    "Reposition \u2022 Drag the search icon to move the floating bar"
+  ],
+  [
+    4.119398628999988,
+    "File search \u2022 Ranked results and on-demand text previews"
+  ],
+  [
+    9.335269615000016,
+    "Fuzzy matching \u2022 Type a subsequence, then narrow to files"
+  ],
+  [
+    12.404602454999804,
+    "Calculator \u2022 Evaluate arithmetic and press Enter to copy"
+  ],
+  [
+    16.142461169999933,
+    "Unit conversion \u2022 10 kilometers to miles"
+  ],
+  [
+    19.264568202999726,
+    "Apps \u2022 Find and launch the installed Mousepad editor"
+  ],
+  [
+    24.864014053999654,
+    "Open files \u2022 Hand off to the configured desktop application"
+  ],
+  [
+    30.252517561999866,
+    "Reveal \u2022 Ctrl+O opens the containing folder"
+  ],
+  [
+    34.88279901399983,
+    "Folders \u2022 Filter results and preview folder contents"
+  ],
+  [
+    38.18582341699994,
+    "Copy path \u2022 Ctrl+Shift+C copies the selected file location"
+  ],
+  [
+    40.62021478299994,
+    "Live indexing \u2022 A file created now appears without a rescan"
+  ],
+  [
+    43.70828048999965,
+    "Live indexing \u2022 Rename the file, then delete it"
+  ],
+  [
+    47.709212297999784,
+    "Web search \u2022 Explicit browser handoff; search result shown here"
+  ],
+  [
+    50.997669669999595,
+    "Settings \u2022 Ctrl+, opens the compact preferences view"
+  ],
+  [
+    52.79142249999995,
+    "Settings \u2022 Change the indexed folder, then restore it"
+  ],
+  [
+    59.437637722999625,
+    "Global shortcut \u2022 Escape hides; Alt+Space brings the palette back"
+  ],
+  [
+    66.43276931799983,
+    "Measured here \u2022 53.7 MiB hidden RSS \u2022 0.20% settled idle CPU"
+  ],
+  [
+    68.43308385099999,
+    "About \u2022 Version, original source license and toolkit attribution"
+  ],
+  [
+    70.38578729499977,
+    "Cross-platform \u2022 Windows build supplied; Windows runtime checks remain"
+  ],
+  [
+    71.41940119799983,
+    "Quit \u2022 Settings \u2192 Quit stops the background process"
+  ]
+]

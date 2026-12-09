@@ -10,6 +10,8 @@ control. The panel is frameless, stays above normal windows and hides when an
 item launches. Drag the magnifier area to reposition it. Settings opens with
 Ctrl+, or the sliders icon. Rounded transparency depends on desktop compositing;
 the material and shadow use static painting, with no continuous backdrop blur.
+On Wayland, client window positioning is compositor-controlled; centering and
+dragging may be constrained by that compositor.
 
 ## Build and run
 
