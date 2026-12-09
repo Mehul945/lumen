@@ -1,0 +1,50 @@
+# Lumen delivery plan
+
+Build a small, local-first Spotlight-style launcher for Windows and Linux.
+Performance is a design constraint; numeric budgets remain targets until measured.
+
+## Milestones and commits
+
+1. Establish architecture, visual design, scope and acceptance checks.
+2. Implement Rust search, persistent indexing, application discovery, calculator,
+   conversions, previews and safe launch actions with meaningful tests.
+3. Build the native keyboard-first interface, background updates, shortcut support,
+   settings and release workflow.
+4. Run checks, measure performance, record the actual running application and
+   package source, available binaries, documentation and recording.
+
+## Architecture
+
+- Rust core with a Slint native UI; no browser runtime, network service or AI model.
+- SQLite disk index; bounded query results and a small in-process cache.
+- Filesystem notifications, coalesced updates, explicit reindex and startup reconciliation.
+- Index user-selected roots, skip hidden/build directories and symbolic links.
+- Background worker owns the database. UI requests replace stale pending searches.
+- Platform adapters discover Linux desktop entries and Windows Start Menu shortcuts.
+- Global shortcut where supported; compositor-managed shortcut fallback on Wayland.
+- File and folder launching uses OS argument APIs, never an interpolated shell command.
+
+## First release scope
+
+Apps, files and folders; fuzzy ranking; keyboard navigation; open/reveal/copy path;
+bounded text preview; arithmetic; unit conversion; browser search; configurable root;
+local usage ranking; live updates; index status and reindex. This is an initial release,
+not a claim of complete parity with every macOS Spotlight integration. OCR, PDF content
+indexing, clipboard history, plugins and cloud integrations are future work.
+
+## Visual direction
+
+A compact cool-white palette over a slate desktop: ink #17283a, muted #68798a,
+surface #f8fafc, border #dce4ed, selection #e7efff, accent #3868c8. System sans-serif,
+large search input, left-aligned result names, quiet metadata, a useful preview pane,
+visible keyboard hints. Avoid continuous animation and redraw while hidden.
+
+## Acceptance
+
+- Unit/integration tests cover ranking, SQL escaping, calculator limits, conversions,
+  indexing, deletion, exclusions and persistence.
+- Format, lint and native release build where toolchains are available.
+- Exercise actual UI with real fixture files; record implemented interactions.
+- Report measured dataset/hardware context, build targets and unverified integrations.
+- Targets: near-zero settled idle CPU, background RSS <50 MB, warm open <100 ms,
+  typical search <50 ms. Never present these as achieved without measurement.
