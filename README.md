@@ -93,6 +93,8 @@ its presence does not mean that a remote CI run has occurred.
 Wayland global hotkeys vary by compositor. This release uses the desktop-managed
 `lumen --toggle` fallback there. Alt+Space may already be reserved on X11/Windows;
 the settings panel reports whether registration succeeded.
+Clipboard support in this build uses X11 on Linux and may require XWayland in a
+Wayland session. Native Wayland clipboard and hotkey integration are not yet validated.
 
 Single-instance show/hide uses loopback TCP port 38471. It accepts only a fixed
 toggle message; it cannot execute commands or query files. A port conflict with
@@ -133,4 +135,6 @@ git clone lumen-history.bundle lumen
 ```
 
 Original source is MIT licensed. Slint and other dependencies retain their own
-licenses; review https://slint.dev/license/ for your intended distribution.
+licenses. The included binaries use Slint's Royalty-free license with the AboutSlint
+widget accessible through About. Full dependency notices are included in
+THIRD_PARTY_NOTICES.txt.

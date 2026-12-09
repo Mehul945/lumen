@@ -247,7 +247,7 @@ fn start_worker(
                         ui_status(&weak, "Choose an existing folder; index unchanged.".into());
                         continue;
                     }
-                    let root = match root.canonicalize() {
+                    let root = match dunce::canonicalize(root) {
                         Ok(r) => r,
                         Err(e) => {
                             ui_status(&weak, format!("Cannot read folder: {e}"));
@@ -391,7 +391,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(pos) = args.iter().position(|a| a == "--root") {
         config.root = PathBuf::from(args.get(pos + 1).ok_or("--root requires a folder")?);
     }
-    config.root = config.root.canonicalize()?;
+    config.root = dunce::canonicalize(&config.root)?;
     if !config.root.is_dir() {
         return Err("Search root must be a directory".into());
     }

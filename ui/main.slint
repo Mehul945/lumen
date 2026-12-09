@@ -1,4 +1,4 @@
-import { LineEdit, Button, ScrollView } from "std-widgets.slint";
+import { LineEdit, Button, ScrollView, AboutSlint } from "std-widgets.slint";
 
 export struct SearchItem { title: string, subtitle: string, kind: string, glyph: string }
 
@@ -32,6 +32,7 @@ export component AppWindow inherits Window {
     in property <string> shortcut-status: "Alt+Space";
     in-out property <string> filter: "All";
     in-out property <bool> settings-open: false;
+    in-out property <bool> about-open: false;
     callback search(string, string);
     callback choose(int);
     callback activate(int);
@@ -45,6 +46,7 @@ export component AppWindow inherits Window {
     focus-search => { input.focus(); }
 
     VerticalLayout {
+        width: parent.width; height: parent.height;
         spacing: 0px;
         Rectangle {
             height: 40px; background: #edf2f8;
@@ -56,6 +58,7 @@ export component AppWindow inherits Window {
                 Text { text: "Local search, at your fingertips"; color: #68798a; font-size: 12px; }
                 Rectangle { width: 12px; }
                 Button { text: "Settings"; clicked => { root.settings-open = !root.settings-open; } }
+                Button { text: "About"; clicked => { root.about-open = true; } }
                 Button { text: "Hide"; clicked => { root.dismiss(); } }
             }
         }
@@ -162,8 +165,8 @@ export component AppWindow inherits Window {
                     }
                     HorizontalLayout {
                         spacing: 5px;
-                        Button { text: "Open"; enabled: root.results.length > 0; clicked => { root.activate(root.selected); } }
-                        Button { text: "Reveal"; enabled: root.results.length > 0; clicked => { root.reveal(root.selected); } }
+                        Button { text: root.results.length > 0 && root.results[root.selected].kind == "Answer" ? "Copy answer" : "Open"; enabled: root.results.length > 0; clicked => { root.activate(root.selected); } }
+                        Button { text: "Reveal"; enabled: root.results.length > 0 && root.results[root.selected].kind != "Answer" && root.results[root.selected].kind != "Web"; clicked => { root.reveal(root.selected); } }
                         Button { text: "Copy"; enabled: root.results.length > 0; clicked => { root.copy-path(root.selected); } }
                     }
                 }
@@ -177,6 +180,21 @@ export component AppWindow inherits Window {
                 Text { text: root.status; color: #68798a; font-size: 11px; overflow: elide; }
                 Rectangle { horizontal-stretch: 1; }
                 Text { text: "↑↓ Navigate    ↵ Open    Esc Hide"; color: #68798a; font-size: 11px; }
+            }
+        }
+    }
+    if root.about-open: Rectangle {
+        width: parent.width; height: parent.height; background: #17283a88;
+        TouchArea { }
+        Rectangle {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            width: 430px; height: 280px; border-radius: 12px; background: #f8fafc;
+            VerticalLayout {
+                padding: 26px; spacing: 16px;
+                Text { text: "Lumen 0.1.0"; font-size: 24px; font-weight: 700; color: #17283a; }
+                Text { text: "Local file and app search.\nOriginal source licensed under MIT."; color: #68798a; wrap: word-wrap; }
+                AboutSlint { }
+                Button { text: "Close"; clicked => { root.about-open = false; input.focus(); } }
             }
         }
     }

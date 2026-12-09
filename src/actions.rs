@@ -5,7 +5,6 @@ pub fn open(hit: &Hit, reveal: bool) -> Result<(), String> {
     if hit.kind == "Answer" {
         return copy(&hit.path);
     }
-    let path = Path::new(&hit.path);
     #[cfg(windows)]
     let mut cmd = {
         let mut c = Command::new("explorer.exe");
@@ -18,6 +17,7 @@ pub fn open(hit: &Hit, reveal: bool) -> Result<(), String> {
     };
     #[cfg(not(windows))]
     let mut cmd = {
+        let path = Path::new(&hit.path);
         let mut c = Command::new(if hit.kind == "App" && !reveal {
             "gio"
         } else {
