@@ -37,6 +37,8 @@ impl Index {
             CREATE TABLE IF NOT EXISTS entries (
                 id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL,
                 name TEXT NOT NULL, kind TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0);
+            CREATE INDEX IF NOT EXISTS entries_name ON entries(name COLLATE NOCASE);
+            CREATE INDEX IF NOT EXISTS entries_kind_name ON entries(kind,name COLLATE NOCASE);
             CREATE VIRTUAL TABLE IF NOT EXISTS names USING fts5(name, content='entries', content_rowid='id', tokenize='trigram');
             CREATE TRIGGER IF NOT EXISTS entries_ai AFTER INSERT ON entries BEGIN
               INSERT INTO names(rowid,name) VALUES(new.id,new.name); END;
@@ -103,6 +105,11 @@ impl Index {
         tx.execute("DELETE FROM entries WHERE seen=0", [])
             .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
+        // A large initial transaction otherwise leaves a duplicate index-sized
+        // WAL on disk until shutdown. No other connection uses this index.
+        self.conn
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .map_err(|e| e.to_string())?;
         Ok((count, skipped, start.elapsed().as_millis()))
     }
 
@@ -179,13 +186,33 @@ impl Index {
         let kind = if kind == "All" { "" } else { kind };
         let mut hits = Vec::new();
         if q.is_empty() {
-            let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE (?1='' OR e.kind=?1) ORDER BY coalesce(u.count,0) DESC, e.kind='App' DESC,e.name COLLATE NOCASE LIMIT 40")?;
+            let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,u.count FROM usage u JOIN entries e ON u.path=e.path WHERE (?1='' OR e.kind=?1) ORDER BY u.count DESC LIMIT 20")?;
             for row in stmt.query_map([kind], row_hit)? {
                 hits.push(row?);
             }
+            let default_kind = if kind.is_empty() { "App" } else { kind };
+            let mut stmt=self.conn.prepare("SELECT name,path,kind,0 FROM entries WHERE kind=?1 ORDER BY name COLLATE NOCASE LIMIT 40")?;
+            for row in stmt.query_map([default_kind], row_hit)? {
+                let h = row?;
+                if !hits.iter().any(|x| x.path == h.path) {
+                    hits.push(h);
+                }
+            }
+            if hits.is_empty() {
+                let mut stmt=self.conn.prepare("SELECT name,path,kind,0 FROM entries WHERE (?1='' OR kind=?1) ORDER BY name COLLATE NOCASE LIMIT 40")?;
+                for row in stmt.query_map([kind], row_hit)? {
+                    hits.push(row?);
+                }
+            }
         } else {
-            // Bound candidate transfer to 512 rows. Trigram LIKE accelerates literal
-            // substrings >=3 chars; short queries and fuzzy fallback can scan disk.
+            // Prefer a bounded indexed prefix pass, then a bounded trigram pass.
+            // Rank candidates in Rust rather than sorting all disk matches.
+            let escaped = q.replace('!', "!!").replace('%', "!%").replace('_', "!_");
+            let prefix = format!("{escaped}%");
+            let mut stmt=self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE e.name LIKE ?1 ESCAPE '!' AND (?2='' OR e.kind=?2) LIMIT 64")?;
+            for row in stmt.query_map(params![prefix, kind], row_hit)? {
+                hits.push(row?);
+            }
             let literal = format!(
                 "%{}%",
                 q.replace('!', "!!").replace('%', "!%").replace('_', "!_")
@@ -193,17 +220,23 @@ impl Index {
             // ESCAPE disables trigram optimization, so use MATCH for literal terms.
             if q.chars().count() >= 3 {
                 let phrase = format!("\"{}\"", q.replace('"', "\"\""));
-                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM names JOIN entries e ON e.id=names.rowid LEFT JOIN usage u ON u.path=e.path WHERE names MATCH ?1 AND (?2='' OR e.kind=?2) ORDER BY coalesce(u.count,0) DESC,e.name LIMIT 512")?;
+                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM names JOIN entries e ON e.id=names.rowid LEFT JOIN usage u ON u.path=e.path WHERE names MATCH ?1 AND (?2='' OR e.kind=?2) LIMIT 512")?;
                 for row in stmt.query_map(params![phrase, kind], row_hit)? {
-                    hits.push(row?);
+                    let h = row?;
+                    if !hits.iter().any(|x| x.path == h.path) {
+                        hits.push(h);
+                    }
                 }
             } else {
-                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE lower(e.name) LIKE ?1 ESCAPE '!' AND (?2='' OR e.kind=?2) ORDER BY coalesce(u.count,0) DESC,e.name LIMIT 512")?;
+                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE e.name LIKE ?1 ESCAPE '!' AND (?2='' OR e.kind=?2) LIMIT 512")?;
                 for row in stmt.query_map(params![literal, kind], row_hit)? {
-                    hits.push(row?);
+                    let h = row?;
+                    if !hits.iter().any(|x| x.path == h.path) {
+                        hits.push(h);
+                    }
                 }
             }
-            if hits.len() < 12 {
+            if hits.is_empty() {
                 let pattern = format!(
                     "%{}%",
                     q.chars()
@@ -216,7 +249,7 @@ impl Index {
                         .collect::<Vec<_>>()
                         .join("%")
                 );
-                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE lower(e.name) LIKE ?1 ESCAPE '!' AND (?2='' OR e.kind=?2) ORDER BY coalesce(u.count,0) DESC,e.name LIMIT 512")?;
+                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE e.name LIKE ?1 ESCAPE '!' AND (?2='' OR e.kind=?2) LIMIT 512")?;
                 for row in stmt.query_map(params![pattern, kind], row_hit)? {
                     let h = row?;
                     if !hits.iter().any(|x| x.path == h.path) {
