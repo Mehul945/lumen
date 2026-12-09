@@ -48,3 +48,15 @@ visible keyboard hints. Avoid continuous animation and redraw while hidden.
 - Report measured dataset/hardware context, build targets and unverified integrations.
 - Targets: near-zero settled idle CPU, background RSS <50 MB, warm open <100 ms,
   typical search <50 ms. Never present these as achieved without measurement.
+
+## Delivery status
+
+- Completed milestones 1–4 with separate commits.
+- Linux and Windows x86_64 release executables built. Windows is cross-compiled;
+  runtime acceptance on a Windows desktop remains open.
+- Eight tests, formatting and Linux/Windows-target Clippy checks pass.
+- Captioned recording demonstrates the implemented Linux UI and actions.
+- 100,000-file search benchmark: p95 1.2–19.7 ms across six queries.
+- Small-index hidden RSS 54.2 MiB: the <50 MiB target remains unmet. Idle CPU
+  0.20% in a 5-second sample; IPC show-to-visible check 23.7 ms.
+- Full measurement context and remaining feature/platform scope: VALIDATION.md.

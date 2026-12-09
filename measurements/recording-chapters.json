@@ -1,0 +1,82 @@
+[
+  [
+    2.745999836406554e-06,
+    "Lumen 0.1 \u2022 The actual native Rust application on Linux"
+  ],
+  [
+    2.0012663169998177,
+    "File search \u2022 Ranked results and on-demand text previews"
+  ],
+  [
+    7.082096097999965,
+    "Fuzzy matching \u2022 Type a subsequence, then narrow to files"
+  ],
+  [
+    10.40398259299991,
+    "Calculator \u2022 Evaluate arithmetic and press Enter to copy"
+  ],
+  [
+    13.928028062999829,
+    "Unit conversion \u2022 10 kilometers to miles"
+  ],
+  [
+    17.117640675999837,
+    "Apps \u2022 Find and launch the installed Mousepad editor"
+  ],
+  [
+    22.62011925999991,
+    "Open files \u2022 Hand off to the configured desktop application"
+  ],
+  [
+    28.048446685999807,
+    "Reveal \u2022 Ctrl+O opens the containing folder"
+  ],
+  [
+    32.46639346500001,
+    "Folders \u2022 Filter results and preview folder contents"
+  ],
+  [
+    35.498287928999844,
+    "Copy path \u2022 Ctrl+Shift+C copies the selected file location"
+  ],
+  [
+    37.92955351799992,
+    "Live indexing \u2022 A file created now appears without a rescan"
+  ],
+  [
+    41.011593755999684,
+    "Live indexing \u2022 Rename the file, then delete it"
+  ],
+  [
+    45.02081264100002,
+    "Web search \u2022 Explicit browser handoff; search result shown here"
+  ],
+  [
+    48.474580873999685,
+    "Settings \u2022 Choose a folder, save it, or rebuild the local index"
+  ],
+  [
+    52.01196865599991,
+    "Settings \u2022 Change the indexed folder, then restore it"
+  ],
+  [
+    60.80430593699998,
+    "Global shortcut \u2022 Escape hides; Alt+Space brings the palette back"
+  ],
+  [
+    67.82889827599979,
+    "Measured here \u2022 54.2 MiB hidden RSS \u2022 0.20% settled idle CPU"
+  ],
+  [
+    69.829306417,
+    "About \u2022 Version, original source license and toolkit attribution"
+  ],
+  [
+    71.9502321399998,
+    "Initial release \u2022 Windows build supplied; Windows and Wayland runtime checks remain"
+  ],
+  [
+    73.95057762400006,
+    "Quit \u2022 Settings \u2192 Quit stops the background process"
+  ]
+]

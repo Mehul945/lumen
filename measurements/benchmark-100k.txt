@@ -1,0 +1,8 @@
+Dataset: 100000 files; 100153 indexed entries including folders/apps; 0 skipped; initial indexing 5490 ms
+"budget": median 2.154 ms; p95 3.155 ms; 40 results
+"report 000042": median 1.267 ms; p95 2.074 ms; 1 results
+"qbr": median 1.371 ms; p95 2.129 ms; 40 results
+"x": median 1.568 ms; p95 2.450 ms; 40 results
+"Project": median 0.566 ms; p95 1.213 ms; 40 results
+"no-such-document": median 13.678 ms; p95 19.692 ms; 0 results
+Index size: 52273152 bytes
