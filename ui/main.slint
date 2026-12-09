@@ -73,7 +73,7 @@ export component AppWindow inherits Window {
                 Rectangle {
                     x: 60px; y: 10px; width: parent.width - 119px; height: 56px;
                     clip: true;
-                    Text { text: root.query == "" ? "Spotlight Search" : ""; color: #92929b; font-size: 26px; vertical-alignment: center; horizontal-alignment: left; accessible-role: none; }
+                    Text { x: 0px; y: 0px; width: parent.width; height: parent.height; text: root.query == "" ? "Spotlight Search" : ""; color: #92929b; font-size: 26px; vertical-alignment: center; horizontal-alignment: left; accessible-role: none; }
                     input := TextInput {
                         property <length> computed-x;
                         x: min(0px,max(parent.width - self.width - 2px,self.computed-x));
