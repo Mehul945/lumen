@@ -74,6 +74,10 @@ export component AppWindow inherits Window {
                         if event.text == Key.DownArrow { root.selected = min(root.selected + 1, root.results.length - 1); root.choose(root.selected); return accept; }
                         if event.text == Key.UpArrow { root.selected = max(root.selected - 1, 0); root.choose(root.selected); return accept; }
                         if event.text == Key.Escape { root.dismiss(); return accept; }
+                        if event.modifiers.control && (event.text == "1" || event.text == "2" || event.text == "3" || event.text == "4") {
+                            root.filter = event.text == "1" ? "All" : event.text == "2" ? "App" : event.text == "3" ? "File" : "Folder";
+                            root.selected = 0; root.search(root.query,root.filter); return accept;
+                        }
                         if event.modifiers.control && event.text == "o" { root.reveal(root.selected); return accept; }
                         if event.modifiers.control && event.modifiers.shift && (event.text == "C" || event.text == "c") { root.copy-path(root.selected); return accept; }
                         return reject;
@@ -113,8 +117,9 @@ export component AppWindow inherits Window {
         HorizontalLayout {
             spacing: 0px;
             Rectangle {
-                horizontal-stretch: 6;
+                width: parent.width * 0.58;
                 ScrollView {
+                    viewport-y: -max(0px, (root.selected + 1) * 65px - self.height + 20px);
                     VerticalLayout {
                         padding: 10px; spacing: 3px;
                         for item[i] in root.results: Rectangle {
@@ -152,7 +157,8 @@ export component AppWindow inherits Window {
                     Text { text: root.preview-path; color: #68798a; font-size: 11px; wrap: char-wrap; }
                     Rectangle { height: 1px; background: #dce4ed; }
                     ScrollView {
-                        Text { text: root.preview-body; color: #34485c; font-size: 13px; wrap: word-wrap; }
+                        viewport-width: self.width;
+                        Text { x: 0px; y: 0px; width: parent.width; text: root.preview-body; color: #34485c; font-size: 13px; wrap: word-wrap; vertical-alignment: top; horizontal-alignment: left; }
                     }
                     HorizontalLayout {
                         spacing: 5px;

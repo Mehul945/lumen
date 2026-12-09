@@ -1,5 +1,8 @@
 use rusqlite::{params, Connection};
-use std::{path::{Path, PathBuf}, time::Instant};
+use std::{
+    path::{Path, PathBuf},
+    time::Instant,
+};
 use walkdir::{DirEntry, WalkDir};
 
 #[derive(Clone, Debug)]
@@ -13,11 +16,19 @@ pub struct Hit {
 
 impl Hit {
     pub fn answer(name: String, detail: &str, value: String) -> Self {
-        Self { name, path: value, kind: "Answer".into(), detail: detail.into(), score: 10000 }
+        Self {
+            name,
+            path: value,
+            kind: "Answer".into(),
+            detail: detail.into(),
+            score: 10000,
+        }
     }
 }
 
-pub struct Index { conn: Connection }
+pub struct Index {
+    conn: Connection,
+}
 
 impl Index {
     pub fn open(path: &Path) -> rusqlite::Result<Self> {
@@ -31,7 +42,8 @@ impl Index {
               INSERT INTO names(rowid,name) VALUES(new.id,new.name); END;
             CREATE TRIGGER IF NOT EXISTS entries_ad AFTER DELETE ON entries BEGIN
               INSERT INTO names(names,rowid,name) VALUES('delete',old.id,old.name); END;
-            CREATE TRIGGER IF NOT EXISTS entries_au AFTER UPDATE OF name ON entries BEGIN
+            DROP TRIGGER IF EXISTS entries_au;
+            CREATE TRIGGER entries_au AFTER UPDATE OF name ON entries WHEN old.name != new.name BEGIN
               INSERT INTO names(names,rowid,name) VALUES('delete',old.id,old.name);
               INSERT INTO names(rowid,name) VALUES(new.id,new.name); END;
             CREATE TABLE IF NOT EXISTS usage(path TEXT PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0);")?;
@@ -41,19 +53,40 @@ impl Index {
     /// Streaming traversal: file contents and the complete tree never enter RAM.
     /// A transaction rolls back on failure, retaining the previous complete index.
     pub fn rebuild(&mut self, root: &Path) -> Result<(usize, usize, u128), String> {
-        if !root.is_dir() { return Err("Choose an existing, readable folder".into()); }
+        if !root.is_dir() {
+            return Err("Choose an existing, readable folder".into());
+        }
         let start = Instant::now();
         let tx = self.conn.transaction().map_err(|e| e.to_string())?;
-        tx.execute("UPDATE entries SET seen=0", []).map_err(|e| e.to_string())?;
+        tx.execute("UPDATE entries SET seen=0", [])
+            .map_err(|e| e.to_string())?;
         let mut count = 0;
         let mut skipped = 0;
         {
-            let mut insert = tx.prepare("INSERT INTO entries(path,name,kind,seen) VALUES(?1,?2,?3,1)
-                ON CONFLICT(path) DO UPDATE SET seen=1,name=excluded.name,kind=excluded.kind").map_err(|e| e.to_string())?;
-            for entry in WalkDir::new(root).follow_links(false).into_iter().filter_entry(allowed) {
+            let mut insert = tx
+                .prepare(
+                    "INSERT INTO entries(path,name,kind,seen) VALUES(?1,?2,?3,1)
+                ON CONFLICT(path) DO UPDATE SET seen=1,name=excluded.name,kind=excluded.kind",
+                )
+                .map_err(|e| e.to_string())?;
+            for entry in WalkDir::new(root)
+                .follow_links(false)
+                .into_iter()
+                .filter_entry(allowed)
+            {
                 match entry {
                     Ok(e) if e.depth() > 0 && !e.file_type().is_symlink() => {
-                        insert.execute(params![e.path().to_string_lossy(), e.file_name().to_string_lossy(), if e.file_type().is_dir() {"Folder"} else {"File"}]).map_err(|e| e.to_string())?;
+                        insert
+                            .execute(params![
+                                e.path().to_string_lossy(),
+                                e.file_name().to_string_lossy(),
+                                if e.file_type().is_dir() {
+                                    "Folder"
+                                } else {
+                                    "File"
+                                }
+                            ])
+                            .map_err(|e| e.to_string())?;
                         count += 1;
                     }
                     Err(_) => skipped += 1,
@@ -61,30 +94,66 @@ impl Index {
                 }
             }
             for (name, path) in applications() {
-                insert.execute(params![path.to_string_lossy(), name, "App"]).map_err(|e| e.to_string())?;
+                insert
+                    .execute(params![path.to_string_lossy(), name, "App"])
+                    .map_err(|e| e.to_string())?;
                 count += 1;
             }
         }
-        tx.execute("DELETE FROM entries WHERE seen=0", []).map_err(|e| e.to_string())?;
+        tx.execute("DELETE FROM entries WHERE seen=0", [])
+            .map_err(|e| e.to_string())?;
         tx.commit().map_err(|e| e.to_string())?;
         Ok((count, skipped, start.elapsed().as_millis()))
     }
 
     pub fn update_path(&mut self, root: &Path, path: &Path) -> rusqlite::Result<()> {
-        if !path.starts_with(root) { return Ok(()); }
-        if path.strip_prefix(root).ok().is_some_and(|p| p.components().any(|c| excluded(&c.as_os_str().to_string_lossy()))) { return Ok(()); }
+        if !path.starts_with(root) {
+            return Ok(());
+        }
+        if path.strip_prefix(root).ok().is_some_and(|p| {
+            p.components()
+                .any(|c| excluded(&c.as_os_str().to_string_lossy()))
+        }) {
+            return Ok(());
+        }
         if path.exists() {
-            if path.symlink_metadata().map(|m| m.file_type().is_symlink()).unwrap_or(true) { return Ok(()); }
-            for e in WalkDir::new(path).follow_links(false).into_iter().filter_entry(allowed).filter_map(Result::ok) {
-                if e.file_type().is_symlink() { continue; }
-                self.conn.execute("INSERT INTO entries(path,name,kind,seen) VALUES(?1,?2,?3,1)
+            if path
+                .symlink_metadata()
+                .map(|m| m.file_type().is_symlink())
+                .unwrap_or(true)
+            {
+                return Ok(());
+            }
+            for e in WalkDir::new(path)
+                .follow_links(false)
+                .into_iter()
+                .filter_entry(allowed)
+                .filter_map(Result::ok)
+            {
+                if e.file_type().is_symlink() {
+                    continue;
+                }
+                self.conn.execute(
+                    "INSERT INTO entries(path,name,kind,seen) VALUES(?1,?2,?3,1)
                     ON CONFLICT(path) DO UPDATE SET name=excluded.name,kind=excluded.kind,seen=1",
-                    params![e.path().to_string_lossy(),e.file_name().to_string_lossy(),if e.file_type().is_dir(){"Folder"}else{"File"}])?;
+                    params![
+                        e.path().to_string_lossy(),
+                        e.file_name().to_string_lossy(),
+                        if e.file_type().is_dir() {
+                            "Folder"
+                        } else {
+                            "File"
+                        }
+                    ],
+                )?;
             }
         } else {
             let p = path.to_string_lossy();
             let prefix = format!("{}{}", p, std::path::MAIN_SEPARATOR);
-            self.conn.execute("DELETE FROM entries WHERE path=?1 OR substr(path,1,length(?2))=?2", params![p,prefix])?;
+            self.conn.execute(
+                "DELETE FROM entries WHERE path=?1 OR substr(path,1,length(?2))=?2",
+                params![p, prefix],
+            )?;
         }
         Ok(())
     }
@@ -95,39 +164,70 @@ impl Index {
     }
 
     pub fn count(&self) -> usize {
-        self.conn.query_row("SELECT count(*) FROM entries", [], |r| r.get::<_, i64>(0)).unwrap_or(0) as usize
+        self.conn
+            .query_row("SELECT count(*) FROM entries", [], |r| r.get::<_, i64>(0))
+            .unwrap_or(0) as usize
     }
 
     pub fn search(&self, query: &str, kind: &str) -> rusqlite::Result<Vec<Hit>> {
-        let q: String = query.trim().chars().take(128).collect::<String>().to_lowercase();
+        let q: String = query
+            .trim()
+            .chars()
+            .take(128)
+            .collect::<String>()
+            .to_lowercase();
         let kind = if kind == "All" { "" } else { kind };
         let mut hits = Vec::new();
         if q.is_empty() {
             let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE (?1='' OR e.kind=?1) ORDER BY coalesce(u.count,0) DESC, e.kind='App' DESC,e.name COLLATE NOCASE LIMIT 40")?;
-            for row in stmt.query_map([kind], row_hit)? { hits.push(row?); }
+            for row in stmt.query_map([kind], row_hit)? {
+                hits.push(row?);
+            }
         } else {
             // Bound candidate transfer to 512 rows. Trigram LIKE accelerates literal
             // substrings >=3 chars; short queries and fuzzy fallback can scan disk.
-            let literal = format!("%{}%", q.replace('!', "!!").replace('%', "!%").replace('_', "!_"));
+            let literal = format!(
+                "%{}%",
+                q.replace('!', "!!").replace('%', "!%").replace('_', "!_")
+            );
             // ESCAPE disables trigram optimization, so use MATCH for literal terms.
             if q.chars().count() >= 3 {
                 let phrase = format!("\"{}\"", q.replace('"', "\"\""));
                 let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM names JOIN entries e ON e.id=names.rowid LEFT JOIN usage u ON u.path=e.path WHERE names MATCH ?1 AND (?2='' OR e.kind=?2) ORDER BY coalesce(u.count,0) DESC,e.name LIMIT 512")?;
-                for row in stmt.query_map(params![phrase,kind], row_hit)? { hits.push(row?); }
+                for row in stmt.query_map(params![phrase, kind], row_hit)? {
+                    hits.push(row?);
+                }
             } else {
                 let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE lower(e.name) LIKE ?1 ESCAPE '!' AND (?2='' OR e.kind=?2) ORDER BY coalesce(u.count,0) DESC,e.name LIMIT 512")?;
-                for row in stmt.query_map(params![literal,kind], row_hit)? { hits.push(row?); }
-            }
-            if hits.len() < 12 {
-                let pattern = format!("%{}%", q.chars().map(|c| match c { '%' => "!%".into(), '_' => "!_".into(), '!' => "!!".into(), _ => c.to_string() }).collect::<Vec<_>>().join("%"));
-                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE lower(e.name) LIKE ?1 ESCAPE '!' AND (?2='' OR e.kind=?2) ORDER BY coalesce(u.count,0) DESC,e.name LIMIT 512")?;
-                for row in stmt.query_map(params![pattern,kind], row_hit)? {
-                    let h = row?;
-                    if !hits.iter().any(|x| x.path == h.path) { hits.push(h); }
+                for row in stmt.query_map(params![literal, kind], row_hit)? {
+                    hits.push(row?);
                 }
             }
-            for hit in &mut hits { hit.score += rank(&hit.name, &q); }
-            hits.sort_by(|a,b| b.score.cmp(&a.score).then_with(|| a.name.cmp(&b.name)));
+            if hits.len() < 12 {
+                let pattern = format!(
+                    "%{}%",
+                    q.chars()
+                        .map(|c| match c {
+                            '%' => "!%".into(),
+                            '_' => "!_".into(),
+                            '!' => "!!".into(),
+                            _ => c.to_string(),
+                        })
+                        .collect::<Vec<_>>()
+                        .join("%")
+                );
+                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE lower(e.name) LIKE ?1 ESCAPE '!' AND (?2='' OR e.kind=?2) ORDER BY coalesce(u.count,0) DESC,e.name LIMIT 512")?;
+                for row in stmt.query_map(params![pattern, kind], row_hit)? {
+                    let h = row?;
+                    if !hits.iter().any(|x| x.path == h.path) {
+                        hits.push(h);
+                    }
+                }
+            }
+            for hit in &mut hits {
+                hit.score += rank(&hit.name, &q);
+            }
+            hits.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.name.cmp(&b.name)));
         }
         hits.truncate(40);
         Ok(hits)
@@ -136,55 +236,122 @@ impl Index {
 
 fn row_hit(r: &rusqlite::Row<'_>) -> rusqlite::Result<Hit> {
     let path: String = r.get(1)?;
-    Ok(Hit { name:r.get(0)?, detail:path.clone(), path, kind:r.get(2)?, score:r.get::<_,i64>(3)?.min(50)*2 })
+    Ok(Hit {
+        name: r.get(0)?,
+        detail: path.clone(),
+        path,
+        kind: r.get(2)?,
+        score: r.get::<_, i64>(3)?.min(50) * 2,
+    })
 }
 
 pub fn rank(name: &str, q: &str) -> i64 {
     let n = name.to_lowercase();
-    if n == q { 2000 } else if n.starts_with(q) { 1400 - n.len().min(200) as i64 }
-    else if n.contains(q) { 1000 - n.len().min(200) as i64 }
-    else { 300 - n.len().min(200) as i64 }
+    if n == q {
+        2000
+    } else if n.starts_with(q) {
+        1400 - n.len().min(200) as i64
+    } else if n.contains(q) {
+        1000 - n.len().min(200) as i64
+    } else {
+        300 - n.len().min(200) as i64
+    }
 }
 
-fn excluded(n: &str) -> bool {
-    n.starts_with('.') || matches!(n, "node_modules"|"target"|"build"|"dist"|"vendor"|"__pycache__"|"AppData"|"Windows"|"ProgramData")
+pub fn excluded(n: &str) -> bool {
+    n.starts_with('.')
+        || matches!(
+            n,
+            "node_modules"
+                | "target"
+                | "build"
+                | "dist"
+                | "vendor"
+                | "__pycache__"
+                | "AppData"
+                | "Windows"
+                | "ProgramData"
+        )
 }
-fn allowed(e: &DirEntry) -> bool { e.depth()==0 || !excluded(&e.file_name().to_string_lossy()) }
+fn allowed(e: &DirEntry) -> bool {
+    e.depth() == 0 || !excluded(&e.file_name().to_string_lossy())
+}
 
-pub fn applications() -> Vec<(String,PathBuf)> {
+pub fn applications() -> Vec<(String, PathBuf)> {
     let mut roots = Vec::new();
     #[cfg(windows)]
     for var in ["APPDATA", "PROGRAMDATA"] {
-        if let Some(p) = std::env::var_os(var) { roots.push(PathBuf::from(p).join("Microsoft/Windows/Start Menu/Programs")); }
+        if let Some(p) = std::env::var_os(var) {
+            roots.push(PathBuf::from(p).join("Microsoft/Windows/Start Menu/Programs"));
+        }
     }
     #[cfg(not(windows))]
     {
-        let local = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| crate::settings::home().join(".local/share"));
+        let local = std::env::var_os("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| crate::settings::home().join(".local/share"));
         roots.push(local.join("applications"));
-        for p in std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into()).split(':') { roots.push(PathBuf::from(p).join("applications")); }
+        for p in std::env::var("XDG_DATA_DIRS")
+            .unwrap_or_else(|_| "/usr/local/share:/usr/share".into())
+            .split(':')
+        {
+            roots.push(PathBuf::from(p).join("applications"));
+        }
     }
     let mut apps = Vec::new();
     #[cfg(not(windows))]
     let mut known = std::collections::HashSet::new();
     for root in roots {
-        for e in WalkDir::new(root).max_depth(6).into_iter().filter_map(Result::ok) {
-            if !e.file_type().is_file() { continue; }
+        for e in WalkDir::new(root)
+            .max_depth(6)
+            .into_iter()
+            .filter_map(Result::ok)
+        {
+            if !e.file_type().is_file() {
+                continue;
+            }
             let ext = e.path().extension().and_then(|s| s.to_str()).unwrap_or("");
             #[cfg(windows)]
-            if matches!(ext, "lnk"|"exe"|"url") { apps.push((e.path().file_stem().unwrap_or_default().to_string_lossy().into(),e.path().into())); }
+            if matches!(ext, "lnk" | "exe" | "url") {
+                apps.push((
+                    e.path()
+                        .file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into(),
+                    e.path().into(),
+                ));
+            }
             #[cfg(not(windows))]
             if ext == "desktop" {
-                let id=e.file_name().to_string_lossy().into_owned();
-                if !known.insert(id) {continue;}
-                if let Ok(s)=std::fs::read_to_string(e.path()) {
-                    let mut section=false; let mut name=None; let mut hidden=false;
+                let id = e.file_name().to_string_lossy().into_owned();
+                if !known.insert(id) {
+                    continue;
+                }
+                if let Ok(s) = std::fs::read_to_string(e.path()) {
+                    let mut section = false;
+                    let mut name = None;
+                    let mut hidden = false;
                     for line in s.lines() {
-                        if line.starts_with('[') {section=line=="[Desktop Entry]";continue;}
-                        if !section {continue;}
-                        if let Some(n)=line.strip_prefix("Name=") {name=Some(n.to_owned());}
-                        if matches!(line,"Hidden=true"|"NoDisplay=true") {hidden=true;}
+                        if line.starts_with('[') {
+                            section = line == "[Desktop Entry]";
+                            continue;
+                        }
+                        if !section {
+                            continue;
+                        }
+                        if let Some(n) = line.strip_prefix("Name=") {
+                            name = Some(n.to_owned());
+                        }
+                        if matches!(line, "Hidden=true" | "NoDisplay=true") {
+                            hidden = true;
+                        }
                     }
-                    if !hidden {if let Some(name)=name { apps.push((name,e.path().into())); }}
+                    if !hidden {
+                        if let Some(name) = name {
+                            apps.push((name, e.path().into()));
+                        }
+                    }
                 }
             }
         }

@@ -1,202 +1,539 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
-use lumen::{actions, engine::{Hit, Index}, quick, settings::{self, Settings}};
+use lumen::{
+    actions,
+    engine::{Hit, Index},
+    quick,
+    settings::{self, Settings},
+};
 use notify::{RecursiveMode, Watcher};
 use slint::{ComponentHandle, ModelRc, VecModel};
-use std::{cell::RefCell, collections::HashSet, io::{Read, Write}, net::{TcpListener,TcpStream}, path::PathBuf, sync::{atomic::{AtomicBool, AtomicU64, Ordering}, mpsc::{self, SyncSender}, Arc, Mutex}, time::{Duration, Instant}};
+use std::{
+    cell::RefCell,
+    collections::HashSet,
+    io::{Read, Write},
+    net::{TcpListener, TcpStream},
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicBool, AtomicU64, Ordering},
+        mpsc::{self, SyncSender},
+        Arc, Mutex,
+    },
+    time::{Duration, Instant},
+};
 
 slint::include_modules!();
 
-enum Work { Wake, Paths(Vec<PathBuf>), Root(PathBuf), Reindex, Preview(Hit, u64), Used(String) }
-type Pending = Arc<Mutex<Option<(String,String,u64)>>>;
+enum Work {
+    Wake,
+    Paths(Vec<PathBuf>),
+    Root(PathBuf),
+    Reindex,
+    Preview(Hit, u64),
+    Used(String),
+}
+type Pending = Arc<Mutex<Option<(String, String, u64)>>>;
 
 fn ui_status(weak: &slint::Weak<AppWindow>, text: String) {
-    let _=weak.upgrade_in_event_loop(move |ui| ui.set_status(text.into()));
+    let _ = weak.upgrade_in_event_loop(move |ui| ui.set_status(text.into()));
 }
 
-fn start_worker(weak: slint::Weak<AppWindow>, tx: SyncSender<Work>, rx: mpsc::Receiver<Work>, pending: Pending, generation: Arc<AtomicU64>, initial: Settings) {
-    std::thread::spawn(move || {
-        let dir=settings::data_dir();
-        if let Err(e)=std::fs::create_dir_all(&dir) {ui_status(&weak,format!("Cannot create index: {e}"));return;}
-        let mut index=match Index::open(&dir.join("index.db")) {Ok(i)=>i,Err(e)=>{ui_status(&weak,format!("Cannot open index: {e}"));return;}};
-        let overflow=Arc::new(AtomicBool::new(false));
-        let over=overflow.clone();
-        let watch_tx=tx.clone();
-        let mut watcher=notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-            match event {
-                Ok(e) if !matches!(e.kind,notify::EventKind::Access(_)) => {
-                    if e.paths.len()>256 || watch_tx.try_send(Work::Paths(e.paths)).is_err() {over.store(true,Ordering::Relaxed); let _=watch_tx.try_send(Work::Wake);}
-                }
-                Err(_) => {over.store(true,Ordering::Relaxed);let _=watch_tx.try_send(Work::Wake);}
-                _=>{}
+fn watch_tree(
+    watcher: &mut Option<notify::RecommendedWatcher>,
+    root: &std::path::Path,
+    watched: &mut HashSet<PathBuf>,
+) -> bool {
+    let Some(w) = watcher.as_mut() else {
+        return false;
+    };
+    let mut ok = true;
+    // Register only visible directories. Recursive OS registration would also
+    // watch excluded caches/build trees and waste thousands of watch handles.
+    for e in walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .filter_entry(|e| {
+            e.depth() == 0 || !lumen::engine::excluded(&e.file_name().to_string_lossy())
+        })
+        .filter_map(Result::ok)
+    {
+        if e.file_type().is_dir() && !watched.contains(e.path()) {
+            if w.watch(e.path(), RecursiveMode::NonRecursive).is_ok() {
+                watched.insert(e.path().into());
+            } else {
+                ok = false;
             }
-        }).ok();
-        let mut config=initial;
-        let mut watch_ok=watcher.as_mut().is_some_and(|w| w.watch(&config.root,RecursiveMode::Recursive).is_ok());
-        let rebuild=|index:&mut Index, root:&std::path::Path| {
-            ui_status(&weak,"Updating local index…".into());
-            match index.rebuild(root) {
-                Ok((n,skipped,ms))=>ui_status(&weak,format!("{n} items indexed • {ms} ms{}",if skipped>0 {format!(" • {skipped} inaccessible paths")}else{String::new()})),
-                Err(e)=>ui_status(&weak,format!("Index failed: {e}")),
+        }
+    }
+    ok
+}
+
+fn start_worker(
+    weak: slint::Weak<AppWindow>,
+    tx: SyncSender<Work>,
+    rx: mpsc::Receiver<Work>,
+    pending: Pending,
+    generation: Arc<AtomicU64>,
+    initial: Settings,
+) {
+    std::thread::spawn(move || {
+        let dir = settings::data_dir();
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            ui_status(&weak, format!("Cannot create index: {e}"));
+            return;
+        }
+        let mut index = match Index::open(&dir.join("index.db")) {
+            Ok(i) => i,
+            Err(e) => {
+                ui_status(&weak, format!("Cannot open index: {e}"));
+                return;
             }
         };
-        rebuild(&mut index,&config.root);
-        if !watch_ok {ui_status(&weak,"Live updates unavailable. Use Settings → Reindex.".into());}
-        let mut dirty=HashSet::new();
-        let mut dirty_since=Instant::now();
-        loop {
-            if let Some((query,filter,g))=pending.lock().unwrap().take() {
-                let start=Instant::now();
-                let result=index.search(&query,&filter);
-                match result {
-                    Ok(mut hits)=>{
-                        if filter=="All" {
-                            if let Some(h)=quick::answer(&query) {hits.insert(0,h);}
-                            if !query.trim().is_empty() {hits.push(quick::web(&query));}
+        let overflow = Arc::new(AtomicBool::new(false));
+        let over = overflow.clone();
+        let watch_tx = tx.clone();
+        let mut watcher =
+            notify::recommended_watcher(move |event: notify::Result<notify::Event>| match event {
+                Ok(e) if !matches!(e.kind, notify::EventKind::Access(_)) => {
+                    if e.paths.len() > 256 || watch_tx.try_send(Work::Paths(e.paths)).is_err() {
+                        over.store(true, Ordering::Relaxed);
+                        let _ = watch_tx.try_send(Work::Wake);
+                    }
+                }
+                Err(_) => {
+                    over.store(true, Ordering::Relaxed);
+                    let _ = watch_tx.try_send(Work::Wake);
+                }
+                _ => {}
+            })
+            .ok();
+        let mut config = initial;
+        let mut watched = HashSet::new();
+        let mut watch_ok = watch_tree(&mut watcher, &config.root, &mut watched);
+        let rebuild = |index: &mut Index, root: &std::path::Path| {
+            ui_status(&weak, "Updating local index…".into());
+            match index.rebuild(root) {
+                Ok((n, skipped, ms)) => ui_status(
+                    &weak,
+                    format!(
+                        "{n} items indexed • {ms} ms{}",
+                        if skipped > 0 {
+                            format!(" • {skipped} inaccessible paths")
+                        } else {
+                            String::new()
                         }
-                        let elapsed=start.elapsed().as_secs_f64()*1000.0;
-                        let total=index.count();
-                        let gen=generation.clone();
-                        let _=weak.upgrade_in_event_loop(move |ui| {
-                            if gen.load(Ordering::Relaxed)!=g {return;}
-                            let rows=hits.iter().map(|h|SearchItem {title:h.name.clone().into(),subtitle:h.detail.clone().into(),kind:h.kind.clone().into(),glyph:match h.kind.as_str(){"App"=>"◈","Folder"=>"▣","Answer"=>"=","Web"=>"◎",_=>"▤"}.into()}).collect::<Vec<_>>();
+                    ),
+                ),
+                Err(e) => ui_status(&weak, format!("Index failed: {e}")),
+            }
+        };
+        rebuild(&mut index, &config.root);
+        if !watch_ok {
+            ui_status(
+                &weak,
+                "Live updates unavailable. Use Settings → Reindex.".into(),
+            );
+        }
+        let mut dirty = HashSet::new();
+        let mut dirty_since = Instant::now();
+        loop {
+            if let Some((query, filter, g)) = pending.lock().unwrap().take() {
+                let start = Instant::now();
+                let result = index.search(&query, &filter);
+                match result {
+                    Ok(mut hits) => {
+                        if filter == "All" {
+                            if let Some(h) = quick::answer(&query) {
+                                hits.insert(0, h);
+                            }
+                            if !query.trim().is_empty() {
+                                hits.push(quick::web(&query));
+                            }
+                        }
+                        let elapsed = start.elapsed().as_secs_f64() * 1000.0;
+                        let total = index.count();
+                        let gen = generation.clone();
+                        let _ = weak.upgrade_in_event_loop(move |ui| {
+                            if gen.load(Ordering::Relaxed) != g {
+                                return;
+                            }
+                            let rows = hits
+                                .iter()
+                                .map(|h| SearchItem {
+                                    title: h.name.clone().into(),
+                                    subtitle: h.detail.clone().into(),
+                                    kind: h.kind.clone().into(),
+                                    glyph: match h.kind.as_str() {
+                                        "App" => "◈",
+                                        "Folder" => "▣",
+                                        "Answer" => "=",
+                                        "Web" => "◎",
+                                        _ => "▤",
+                                    }
+                                    .into(),
+                                })
+                                .collect::<Vec<_>>();
                             ui.set_results(ModelRc::new(VecModel::from(rows)));
                             ui.set_selected(0);
-                            ui.set_timing(format!("{} results • {elapsed:.1} ms • {total} indexed",hits.len()).into());
-                            RESULTS.with(|r|*r.borrow_mut()=hits);
+                            ui.set_timing(
+                                format!(
+                                    "{} results • {elapsed:.1} ms • {total} indexed",
+                                    hits.len()
+                                )
+                                .into(),
+                            );
+                            RESULTS.with(|r| *r.borrow_mut() = hits);
                             ui.invoke_choose(0);
                         });
                     }
-                    Err(e)=>ui_status(&weak,format!("Search failed: {e}")),
+                    Err(e) => ui_status(&weak, format!("Search failed: {e}")),
                 }
             }
-            let msg=if dirty.is_empty() {rx.recv().ok()} else {rx.recv_timeout(Duration::from_millis(180)).ok()};
-            let Some(msg)=msg else {
-                if dirty.is_empty() {break;}
-                flush(&mut index,&config.root,&mut dirty,&weak,&pending,&generation,watch_ok);
+            let msg = if dirty.is_empty() {
+                rx.recv().ok()
+            } else {
+                rx.recv_timeout(Duration::from_millis(180)).ok()
+            };
+            let Some(msg) = msg else {
+                if dirty.is_empty() {
+                    break;
+                }
+                flush(
+                    &mut index,
+                    &config.root,
+                    &mut dirty,
+                    &weak,
+                    &pending,
+                    &generation,
+                    watch_ok,
+                );
                 continue;
             };
             match msg {
-                Work::Wake=>{},
-                Work::Paths(paths)=>{
-                    if dirty.is_empty(){dirty_since=Instant::now();}
-                    dirty.extend(paths);
-                    if dirty.len()>2048 {dirty.clear();overflow.store(true,Ordering::Relaxed);}
+                Work::Wake => {}
+                Work::Paths(paths) => {
+                    if dirty.is_empty() {
+                        dirty_since = Instant::now();
+                    }
+                    for path in paths {
+                        if path.strip_prefix(&config.root).ok().is_some_and(|p| {
+                            p.components()
+                                .any(|c| lumen::engine::excluded(&c.as_os_str().to_string_lossy()))
+                        }) {
+                            continue;
+                        }
+                        if path.is_dir() {
+                            watch_ok &= watch_tree(&mut watcher, &path, &mut watched);
+                        } else if !path.exists() {
+                            watched.retain(|p| {
+                                if p.starts_with(&path) {
+                                    if let Some(w) = watcher.as_mut() {
+                                        let _ = w.unwatch(p);
+                                    }
+                                    false
+                                } else {
+                                    true
+                                }
+                            });
+                        }
+                        dirty.insert(path);
+                    }
+                    if dirty.len() > 2048 {
+                        dirty.clear();
+                        overflow.store(true, Ordering::Relaxed);
+                    }
                 }
-                Work::Root(root)=>{
-                    if !root.is_dir(){ui_status(&weak,"Choose an existing folder; index unchanged.".into());continue;}
-                    if let Some(w)=watcher.as_mut(){let _=w.unwatch(&config.root);}
-                    config.root=root;
-                    watch_ok=watcher.as_mut().is_some_and(|w|w.watch(&config.root,RecursiveMode::Recursive).is_ok());
-                    if let Err(e)=config.save(){ui_status(&weak,format!("Could not save settings: {e}"));continue;}
-                    rebuild(&mut index,&config.root);
+                Work::Root(root) => {
+                    if !root.is_dir() {
+                        ui_status(&weak, "Choose an existing folder; index unchanged.".into());
+                        continue;
+                    }
+                    let root = match root.canonicalize() {
+                        Ok(r) => r,
+                        Err(e) => {
+                            ui_status(&weak, format!("Cannot read folder: {e}"));
+                            continue;
+                        }
+                    };
+                    let next = Settings { root };
+                    if let Err(e) = next.save() {
+                        ui_status(&weak, format!("Could not save settings: {e}"));
+                        continue;
+                    }
+                    if let Some(w) = watcher.as_mut() {
+                        for p in watched.drain() {
+                            let _ = w.unwatch(&p);
+                        }
+                    }
+                    config = next;
+                    watch_ok = watch_tree(&mut watcher, &config.root, &mut watched);
+                    rebuild(&mut index, &config.root);
                     dirty.clear();
-                    refresh(&pending,&generation,&weak);
+                    refresh(&pending, &generation, &weak);
                 }
-                Work::Reindex=>{rebuild(&mut index,&config.root);refresh(&pending,&generation,&weak);}
-                Work::Preview(hit,g)=>{
-                    let body=actions::preview(&hit);
-                    let gen=generation.clone();
-                    let _=weak.upgrade_in_event_loop(move |ui| {
-                        if gen.load(Ordering::Relaxed)!=g {return;}
-                        let valid=RESULTS.with(|r|r.borrow().get(ui.get_selected().max(0) as usize).is_some_and(|h|h.path==hit.path));
-                        if valid {ui.set_preview_title(hit.name.into());ui.set_preview_path(hit.path.into());ui.set_preview_body(body.into());}
+                Work::Reindex => {
+                    rebuild(&mut index, &config.root);
+                    refresh(&pending, &generation, &weak);
+                }
+                Work::Preview(hit, g) => {
+                    let body = actions::preview(&hit);
+                    let gen = generation.clone();
+                    let _ = weak.upgrade_in_event_loop(move |ui| {
+                        if gen.load(Ordering::Relaxed) != g {
+                            return;
+                        }
+                        let valid = RESULTS.with(|r| {
+                            r.borrow()
+                                .get(ui.get_selected().max(0) as usize)
+                                .is_some_and(|h| h.path == hit.path)
+                        });
+                        if valid {
+                            ui.set_preview_title(hit.name.into());
+                            ui.set_preview_path(hit.path.into());
+                            ui.set_preview_body(body.into());
+                        }
                     });
                 }
-                Work::Used(path)=>{let _=index.record(&path);}
+                Work::Used(path) => {
+                    let _ = index.record(&path);
+                }
             }
-            if overflow.swap(false,Ordering::Relaxed) {rebuild(&mut index,&config.root);refresh(&pending,&generation,&weak);}
-            if !dirty.is_empty() && dirty_since.elapsed()>Duration::from_millis(500) {flush(&mut index,&config.root,&mut dirty,&weak,&pending,&generation,watch_ok);}
+            if overflow.swap(false, Ordering::Relaxed) {
+                rebuild(&mut index, &config.root);
+                refresh(&pending, &generation, &weak);
+            }
+            if !dirty.is_empty() && dirty_since.elapsed() > Duration::from_millis(500) {
+                flush(
+                    &mut index,
+                    &config.root,
+                    &mut dirty,
+                    &weak,
+                    &pending,
+                    &generation,
+                    watch_ok,
+                );
+            }
         }
     });
 }
 
-fn refresh(pending:&Pending,generation:&Arc<AtomicU64>,weak:&slint::Weak<AppWindow>) {
-    let pending=pending.clone();let gen=generation.clone();
-    let _=weak.upgrade_in_event_loop(move |ui| {
-        let g=gen.fetch_add(1,Ordering::Relaxed)+1;
-        *pending.lock().unwrap()=Some((ui.get_query().to_string(),ui.get_filter().to_string(),g));
-        ui.invoke_search(ui.get_query(),ui.get_filter());
+fn refresh(pending: &Pending, generation: &Arc<AtomicU64>, weak: &slint::Weak<AppWindow>) {
+    let pending = pending.clone();
+    let gen = generation.clone();
+    let _ = weak.upgrade_in_event_loop(move |ui| {
+        let g = gen.fetch_add(1, Ordering::Relaxed) + 1;
+        *pending.lock().unwrap() =
+            Some((ui.get_query().to_string(), ui.get_filter().to_string(), g));
+        ui.invoke_search(ui.get_query(), ui.get_filter());
     });
 }
 
-fn flush(index:&mut Index,root:&std::path::Path,dirty:&mut HashSet<PathBuf>,weak:&slint::Weak<AppWindow>,pending:&Pending,generation:&Arc<AtomicU64>,watch_ok:bool) {
-    let mut error=None;
-    for path in dirty.drain(){if let Err(e)=index.update_path(root,&path){error=Some(e.to_string());}}
-    ui_status(weak,if let Some(e)=error{format!("Update failed: {e}")}else{format!("{} items • {}",index.count(),if watch_ok{"Live updates on"}else{"Manual reindex required"})});
-    refresh(pending,generation,weak);
+fn flush(
+    index: &mut Index,
+    root: &std::path::Path,
+    dirty: &mut HashSet<PathBuf>,
+    weak: &slint::Weak<AppWindow>,
+    pending: &Pending,
+    generation: &Arc<AtomicU64>,
+    watch_ok: bool,
+) {
+    let mut error = None;
+    for path in dirty.drain() {
+        if let Err(e) = index.update_path(root, &path) {
+            error = Some(e.to_string());
+        }
+    }
+    ui_status(
+        weak,
+        if let Some(e) = error {
+            format!("Update failed: {e}")
+        } else {
+            format!(
+                "{} items • {}",
+                index.count(),
+                if watch_ok {
+                    "Live updates on"
+                } else {
+                    "Manual reindex required"
+                }
+            )
+        },
+    );
+    refresh(pending, generation, weak);
 }
 
 thread_local! { static RESULTS: RefCell<Vec<Hit>> = const { RefCell::new(Vec::new()) }; }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    if std::env::args().any(|a|a=="--help") {
-        println!("Lumen 0.1.0\nNative local search. Alt+Space opens/hides.\n--toggle: toggle existing instance\n--root PATH: select indexed folder\nLUMEN_DATA_DIR: override settings/index directory");return Ok(());
+    if std::env::args().any(|a| a == "--help") {
+        println!("Lumen 0.1.0\nNative local search. Alt+Space opens/hides.\n--toggle: toggle existing instance\n--root PATH: select indexed folder\nLUMEN_DATA_DIR: override settings/index directory");
+        return Ok(());
     }
-    let listener=match TcpListener::bind("127.0.0.1:38471") {
-        Ok(l)=>l,
-        Err(e)=>{if let Ok(mut stream)=TcpStream::connect_timeout(&"127.0.0.1:38471".parse()?,Duration::from_secs(1)){stream.write_all(b"LUMEN/1 TOGGLE\n")?;return Ok(());}return Err(e.into());}
+    let listener = match TcpListener::bind("127.0.0.1:38471") {
+        Ok(l) => l,
+        Err(e) => {
+            if let Ok(mut stream) =
+                TcpStream::connect_timeout(&"127.0.0.1:38471".parse()?, Duration::from_secs(1))
+            {
+                stream.write_all(b"LUMEN/1 TOGGLE\n")?;
+                stream.set_read_timeout(Some(Duration::from_secs(1)))?;
+                let mut reply = [0; 11];
+                stream.read_exact(&mut reply)?;
+                if &reply == b"LUMEN/1 OK\n" {
+                    return Ok(());
+                }
+                return Err("Port 38471 is occupied by another service".into());
+            }
+            return Err(e.into());
+        }
     };
-    let mut config=Settings::load();
-    let args:Vec<String>=std::env::args().collect();
-    if let Some(pos)=args.iter().position(|a|a=="--root"){config.root=PathBuf::from(args.get(pos+1).ok_or("--root requires a folder")?);config.save()?;}
-    let ui=AppWindow::new()?;
+    let mut config = Settings::load();
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(pos) = args.iter().position(|a| a == "--root") {
+        config.root = PathBuf::from(args.get(pos + 1).ok_or("--root requires a folder")?);
+    }
+    config.root = config.root.canonicalize()?;
+    if !config.root.is_dir() {
+        return Err("Search root must be a directory".into());
+    }
+    config.save()?;
+    let ui = AppWindow::new()?;
     ui.set_root_path(config.root.to_string_lossy().into_owned().into());
-    let weak=ui.as_weak();
+    let weak = ui.as_weak();
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {
-            let _=stream.set_read_timeout(Some(Duration::from_secs(1)));
-            let mut buf=[0;32];
-            if stream.read(&mut buf).ok().is_some_and(|n| &buf[..n]==b"LUMEN/1 TOGGLE\n") {
-                let _=weak.upgrade_in_event_loop(|ui|{if ui.window().is_visible(){let _=ui.hide();}else{let _=ui.show();ui.invoke_focus_search();}});
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(1)));
+            let mut buf = [0; 15];
+            if stream.read_exact(&mut buf).is_ok() && &buf == b"LUMEN/1 TOGGLE\n" {
+                let _ = stream.write_all(b"LUMEN/1 OK\n");
+                let _ = weak.upgrade_in_event_loop(|ui| {
+                    if ui.window().is_visible() {
+                        let _ = ui.hide();
+                    } else {
+                        let _ = ui.show();
+                        ui.invoke_focus_search();
+                    }
+                });
             }
         }
     });
-    let pending:Pending=Arc::new(Mutex::new(None));
-    let generation=Arc::new(AtomicU64::new(0));
-    let (tx,rx)=mpsc::sync_channel(64);
-    let weak=ui.as_weak();let p=pending.clone();let g=generation.clone();let t=tx.clone();
-    ui.on_search(move |q,f| {
-        let id=g.fetch_add(1,Ordering::Relaxed)+1;
-        *p.lock().unwrap()=Some((q.to_string(),f.to_string(),id));
-        let _=t.try_send(Work::Wake);
-        if let Some(ui)=weak.upgrade(){ui.set_preview_body("Loading preview…".into());}
+    let pending: Pending = Arc::new(Mutex::new(None));
+    let generation = Arc::new(AtomicU64::new(0));
+    let (tx, rx) = mpsc::sync_channel(64);
+    let weak = ui.as_weak();
+    let p = pending.clone();
+    let g = generation.clone();
+    let t = tx.clone();
+    ui.on_search(move |q, f| {
+        let id = g.fetch_add(1, Ordering::Relaxed) + 1;
+        *p.lock().unwrap() = Some((q.to_string(), f.to_string(), id));
+        let _ = t.try_send(Work::Wake);
+        if let Some(ui) = weak.upgrade() {
+            ui.set_preview_body("Loading preview…".into());
+        }
     });
-    let weak=ui.as_weak();let t=tx.clone();let g=generation.clone();
+    let weak = ui.as_weak();
+    let t = tx.clone();
+    let g = generation.clone();
     ui.on_choose(move |i|{
         if let Some(h)=RESULTS.with(|r|r.borrow().get(i.max(0) as usize).cloned()){let _=t.try_send(Work::Preview(h,g.load(Ordering::Relaxed)));}
         else if let Some(ui)=weak.upgrade(){ui.set_preview_title("No matching items".into());ui.set_preview_path("".into());ui.set_preview_body("Try fewer letters, another filter, or choose a folder in Settings.\n\nExamples:\n  budget\n  24 * 7\n  10 km to mi\n  ? rust documentation".into());}
     });
     for action in 0..3 {
-        let weak=ui.as_weak();let t=tx.clone();
-        let callback=move |i:i32| {
-            let Some(h)=RESULTS.with(|r|r.borrow().get(i.max(0) as usize).cloned()) else{return;};
-            let result=if action==2 {actions::copy(&h.path)}else{actions::open(&h,action==1)};
-            if let Some(ui)=weak.upgrade(){
+        let weak = ui.as_weak();
+        let t = tx.clone();
+        let callback = move |i: i32| {
+            let Some(h) = RESULTS.with(|r| r.borrow().get(i.max(0) as usize).cloned()) else {
+                return;
+            };
+            let result = if action == 2 {
+                actions::copy(&h.path)
+            } else {
+                actions::open(&h, action == 1)
+            };
+            if let Some(ui) = weak.upgrade() {
                 match result {
-                    Ok(())=>{ui.set_status(if action==2 || h.kind=="Answer"{"Copied to clipboard"}else{"Opened with default application"}.into());if action==0{let _=t.try_send(Work::Used(h.path));}}
-                    Err(e)=>ui.set_status(e.into()),
+                    Ok(()) => {
+                        ui.set_status(
+                            if action == 2 || h.kind == "Answer" {
+                                "Copied to clipboard"
+                            } else {
+                                "Opened with default application"
+                            }
+                            .into(),
+                        );
+                        if action == 0 {
+                            let _ = t.try_send(Work::Used(h.path));
+                        }
+                    }
+                    Err(e) => ui.set_status(e.into()),
                 }
             }
         };
-        match action {0=>ui.on_activate(callback),1=>ui.on_reveal(callback),_=>ui.on_copy_path(callback)}
+        match action {
+            0 => ui.on_activate(callback),
+            1 => ui.on_reveal(callback),
+            _ => ui.on_copy_path(callback),
+        }
     }
-    let t=tx.clone();ui.on_save_root(move |s|{let _=t.try_send(Work::Root(PathBuf::from(s.as_str())));});
-    let t=tx.clone();ui.on_reindex(move ||{let _=t.try_send(Work::Reindex);});
-    let weak=ui.as_weak();ui.on_dismiss(move ||{if let Some(ui)=weak.upgrade(){let _=ui.hide();}});
-    ui.on_quit(||{let _=slint::quit_event_loop();});
-    let weak=ui.as_weak();ui.window().on_close_requested(move ||{if let Some(ui)=weak.upgrade(){let _=ui.hide();}slint::CloseRequestResponse::KeepWindowShown});
-    let hotkey=global_hotkey::hotkey::HotKey::new(Some(global_hotkey::hotkey::Modifiers::ALT),global_hotkey::hotkey::Code::Space);
-    let manager=if std::env::var_os("WAYLAND_DISPLAY").is_some(){None}else{global_hotkey::GlobalHotKeyManager::new().ok()};
-    if manager.as_ref().is_some_and(|m|m.register(hotkey).is_ok()) {
-        let weak=Mutex::new(ui.as_weak());
-        global_hotkey::GlobalHotKeyEvent::set_event_handler(Some(move |e:global_hotkey::GlobalHotKeyEvent|{
-            if e.state==global_hotkey::HotKeyState::Pressed {let _=weak.lock().unwrap().upgrade_in_event_loop(|ui|{if ui.window().is_visible(){let _=ui.hide();}else{let _=ui.show();ui.invoke_focus_search();}});}
-        }));
+    let t = tx.clone();
+    ui.on_save_root(move |s| {
+        let _ = t.try_send(Work::Root(PathBuf::from(s.as_str())));
+    });
+    let t = tx.clone();
+    ui.on_reindex(move || {
+        let _ = t.try_send(Work::Reindex);
+    });
+    let weak = ui.as_weak();
+    ui.on_dismiss(move || {
+        if let Some(ui) = weak.upgrade() {
+            let _ = ui.hide();
+        }
+    });
+    ui.on_quit(|| {
+        let _ = slint::quit_event_loop();
+    });
+    let weak = ui.as_weak();
+    ui.window().on_close_requested(move || {
+        if let Some(ui) = weak.upgrade() {
+            let _ = ui.hide();
+        }
+        slint::CloseRequestResponse::KeepWindowShown
+    });
+    let hotkey = global_hotkey::hotkey::HotKey::new(
+        Some(global_hotkey::hotkey::Modifiers::ALT),
+        global_hotkey::hotkey::Code::Space,
+    );
+    let manager = if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+        None
+    } else {
+        global_hotkey::GlobalHotKeyManager::new().ok()
+    };
+    if manager.as_ref().is_some_and(|m| m.register(hotkey).is_ok()) {
+        let weak = Mutex::new(ui.as_weak());
+        global_hotkey::GlobalHotKeyEvent::set_event_handler(Some(
+            move |e: global_hotkey::GlobalHotKeyEvent| {
+                if e.state == global_hotkey::HotKeyState::Pressed {
+                    let _ = weak.lock().unwrap().upgrade_in_event_loop(|ui| {
+                        if ui.window().is_visible() {
+                            let _ = ui.hide();
+                        } else {
+                            let _ = ui.show();
+                            ui.invoke_focus_search();
+                        }
+                    });
+                }
+            },
+        ));
         ui.set_shortcut_status("Alt+Space opens / hides Lumen".into());
-    }else{ui.set_shortcut_status("Shortcut unavailable: bind `lumen --toggle` in desktop keyboard settings".into());}
-    start_worker(ui.as_weak(),tx,rx,pending,generation,config);
-    ui.invoke_search("".into(),"All".into());
-    ui.show()?;ui.invoke_focus_search();
+    } else {
+        ui.set_shortcut_status(
+            "Shortcut unavailable: bind `lumen --toggle` in desktop keyboard settings".into(),
+        );
+    }
+    start_worker(ui.as_weak(), tx, rx, pending, generation, config);
+    ui.invoke_search("".into(), "All".into());
+    ui.show()?;
+    ui.invoke_focus_search();
     slint::run_event_loop_until_quit()?;
     drop(manager);
     Ok(())
