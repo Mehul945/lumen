@@ -451,6 +451,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     config.save()?;
     let ui = AppWindow::new()?;
+    #[cfg(windows)]
+    ui.set_ui_font("Segoe UI".into());
     ui.set_root_path(config.root.to_string_lossy().into_owned().into());
     let weak = ui.as_weak();
     std::thread::spawn(move || {
@@ -558,9 +560,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.on_drag_window(move |dx, dy| {
         if let Some(ui) = weak.upgrade() {
             let p = ui.window().position();
+            let scale = ui.window().scale_factor();
             ui.window().set_position(slint::PhysicalPosition::new(
-                p.x + dx.round() as i32,
-                p.y + dy.round() as i32,
+                p.x + (dx * scale).round() as i32,
+                p.y + (dy * scale).round() as i32,
             ));
         }
     });

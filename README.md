@@ -4,6 +4,13 @@ A native, local-first file and application search palette for Windows and Linux.
 Rust + Slint, with a SQLite trigram index. No browser runtime or background network
 service. This is a first working release, not complete macOS Spotlight parity.
 
+Version 0.2 adds a Spotlight-style floating interface: a compact search bar when
+empty, grouped results, blue selection, a detail preview and a small settings
+control. The panel is frameless, stays above normal windows and hides when an
+item launches. Drag the magnifier area to reposition it. Settings opens with
+Ctrl+, or the sliders icon. Rounded transparency depends on desktop compositing;
+the material and shadow use static painting, with no continuous backdrop blur.
+
 ## Build and run
 
 Install stable Rust using https://rustup.rs.
@@ -46,8 +53,8 @@ application locations. First indexing can take time on a large home directory.
 | Copy path / URL / answer | Ctrl+Shift+C or Copy |
 | All / apps / files / folders | Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4, or filter buttons |
 | Hide without stopping live updates | Esc, Hide, or close the window |
-| Stop the process | Settings → Quit |
-| Choose search folder or rebuild index | Settings |
+| Stop the process | Sliders icon → Quit |
+| Choose search folder or rebuild index | Ctrl+, or sliders icon |
 
 Examples: `budget`, `bgt` (subsequence matching), `(24 + 6) * 7`, `10 km to mi`,
 `32 f to c`, `? rust documentation`. A web-search result accompanies nonempty
