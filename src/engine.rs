@@ -108,19 +108,19 @@ impl Index {
         } else {
             // Bound candidate transfer to 512 rows. Trigram LIKE accelerates literal
             // substrings >=3 chars; short queries and fuzzy fallback can scan disk.
-            let literal = format!("%{}%", q.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_"));
+            let literal = format!("%{}%", q.replace('!', "!!").replace('%', "!%").replace('_', "!_"));
             // ESCAPE disables trigram optimization, so use MATCH for literal terms.
             if q.chars().count() >= 3 {
                 let phrase = format!("\"{}\"", q.replace('"', "\"\""));
                 let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM names JOIN entries e ON e.id=names.rowid LEFT JOIN usage u ON u.path=e.path WHERE names MATCH ?1 AND (?2='' OR e.kind=?2) ORDER BY coalesce(u.count,0) DESC,e.name LIMIT 512")?;
                 for row in stmt.query_map(params![phrase,kind], row_hit)? { hits.push(row?); }
             } else {
-                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE lower(e.name) LIKE ?1 ESCAPE '\' AND (?2='' OR e.kind=?2) ORDER BY coalesce(u.count,0) DESC,e.name LIMIT 512")?;
+                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE lower(e.name) LIKE ?1 ESCAPE '!' AND (?2='' OR e.kind=?2) ORDER BY coalesce(u.count,0) DESC,e.name LIMIT 512")?;
                 for row in stmt.query_map(params![literal,kind], row_hit)? { hits.push(row?); }
             }
             if hits.len() < 12 {
-                let pattern = format!("%{}%", q.chars().map(|c| match c { '%' => "\\%".into(), '_' => "\\_".into(), '\\' => "\\\\".into(), _ => c.to_string() }).collect::<Vec<_>>().join("%"));
-                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE lower(e.name) LIKE ?1 ESCAPE '\' AND (?2='' OR e.kind=?2) ORDER BY coalesce(u.count,0) DESC,e.name LIMIT 512")?;
+                let pattern = format!("%{}%", q.chars().map(|c| match c { '%' => "!%".into(), '_' => "!_".into(), '!' => "!!".into(), _ => c.to_string() }).collect::<Vec<_>>().join("%"));
+                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE lower(e.name) LIKE ?1 ESCAPE '!' AND (?2='' OR e.kind=?2) ORDER BY coalesce(u.count,0) DESC,e.name LIMIT 512")?;
                 for row in stmt.query_map(params![pattern,kind], row_hit)? {
                     let h = row?;
                     if !hits.iter().any(|x| x.path == h.path) { hits.push(h); }

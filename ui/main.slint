@@ -1,0 +1,177 @@
+import { LineEdit, Button, ScrollView } from "std-widgets.slint";
+
+export struct SearchItem { title: string, subtitle: string, kind: string, glyph: string }
+
+component Pill inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+    width: 76px; height: 30px;
+    border-radius: 7px;
+    background: active ? #e7efff : touch.has-hover ? #edf1f6 : transparent;
+    Text { text: label; color: active ? #315fb9 : #68798a; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component AppWindow inherits Window {
+    title: "Lumen";
+    preferred-width: 940px; preferred-height: 640px;
+    min-width: 780px; min-height: 560px;
+    background: #f8fafc;
+    default-font-family: "DejaVu Sans";
+    default-font-size: 13px;
+    in-out property <string> query;
+    in-out property <string> root-path;
+    in property <[SearchItem]> results;
+    in-out property <int> selected: 0;
+    in property <string> status: "Starting local index…";
+    in property <string> timing;
+    in property <string> preview-title: "A little more focus.";
+    in property <string> preview-body: "Find an app, a file, or an answer.\nEverything starts with a few letters.";
+    in property <string> preview-path;
+    in property <string> shortcut-status: "Alt+Space";
+    in-out property <string> filter: "All";
+    in-out property <bool> settings-open: false;
+    callback search(string, string);
+    callback choose(int);
+    callback activate(int);
+    callback reveal(int);
+    callback copy-path(int);
+    callback save-root(string);
+    callback reindex;
+    callback dismiss;
+    callback quit;
+    callback focus-search;
+    focus-search => { input.focus(); }
+
+    VerticalLayout {
+        spacing: 0px;
+        Rectangle {
+            height: 40px; background: #edf2f8;
+            HorizontalLayout {
+                padding-left: 22px; padding-right: 18px; spacing: 10px;
+                Text { text: "◈"; color: #3868c8; font-size: 22px; width: 22px; }
+                Text { text: "Lumen"; color: #17283a; font-weight: 700; }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: "Local search, at your fingertips"; color: #68798a; font-size: 12px; }
+                Rectangle { width: 12px; }
+                Button { text: "Settings"; clicked => { root.settings-open = !root.settings-open; } }
+                Button { text: "Hide"; clicked => { root.dismiss(); } }
+            }
+        }
+        Rectangle {
+            height: 92px;
+            HorizontalLayout {
+                padding: 22px; spacing: 18px;
+                Text { text: "⌕"; font-size: 34px; color: #3868c8; width: 30px; }
+                input := LineEdit {
+                    text <=> root.query;
+                    placeholder-text: "Search apps, files, or type a calculation…";
+                    font-size: 21px;
+                    edited => { root.selected = 0; root.search(root.query, root.filter); }
+                    accepted => { root.activate(root.selected); }
+                    key-pressed(event) => {
+                        if event.text == Key.DownArrow { root.selected = min(root.selected + 1, root.results.length - 1); root.choose(root.selected); return accept; }
+                        if event.text == Key.UpArrow { root.selected = max(root.selected - 1, 0); root.choose(root.selected); return accept; }
+                        if event.text == Key.Escape { root.dismiss(); return accept; }
+                        if event.modifiers.control && event.text == "o" { root.reveal(root.selected); return accept; }
+                        if event.modifiers.control && event.modifiers.shift && (event.text == "C" || event.text == "c") { root.copy-path(root.selected); return accept; }
+                        return reject;
+                    }
+                }
+            }
+        }
+        if root.settings-open: Rectangle {
+            height: 106px; background: #edf2f8;
+            VerticalLayout {
+                padding: 12px; spacing: 8px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "Search folder"; width: 100px; color: #17283a; }
+                    LineEdit { text <=> root.root-path; }
+                    Button { text: "Save & index"; clicked => { root.save-root(root.root-path); } }
+                    Button { text: "Reindex"; clicked => { root.reindex(); } }
+                    Button { text: "Quit"; clicked => { root.quit(); } }
+                }
+                Text { text: root.shortcut-status + "  •  Hidden and build folders are excluded. Previews load on selection."; color: #68798a; font-size: 12px; }
+            }
+        }
+        Rectangle {
+            height: 45px;
+            HorizontalLayout {
+                padding-left: 20px; padding-right: 20px; spacing: 6px;
+                for f in ["All", "App", "File", "Folder"]: Pill {
+                    label: f == "App" ? "Apps" : f == "File" ? "Files" : f == "Folder" ? "Folders" : f;
+                    active: root.filter == f;
+                    clicked => { root.filter = f; root.selected = 0; root.search(root.query, f); input.focus(); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: root.timing; color: #68798a; font-size: 11px; }
+            }
+        }
+        Rectangle { height: 1px; background: #dce4ed; }
+        HorizontalLayout {
+            spacing: 0px;
+            Rectangle {
+                horizontal-stretch: 6;
+                ScrollView {
+                    VerticalLayout {
+                        padding: 10px; spacing: 3px;
+                        for item[i] in root.results: Rectangle {
+                            height: 62px; border-radius: 8px;
+                            background: root.selected == i ? #e7efff : area.has-hover ? #edf2f8 : transparent;
+                            HorizontalLayout {
+                                padding: 10px; spacing: 12px;
+                                Rectangle {
+                                    width: 36px; height: 36px; border-radius: 9px; background: root.selected == i ? #d4e2ff : #edf2f8;
+                                    Text { text: item.glyph; color: #3868c8; font-size: 20px; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    Text { text: item.title; color: #17283a; font-size: 14px; font-weight: 600; overflow: elide; }
+                                    Text { text: item.subtitle; color: #68798a; font-size: 11px; overflow: elide; }
+                                }
+                                Text { text: item.kind; color: #68798a; font-size: 11px; width: 44px; }
+                            }
+                            area := TouchArea {
+                                clicked => { root.selected = i; root.choose(i); input.focus(); }
+                                double-clicked => { root.activate(i); }
+                            }
+                        }
+                        Rectangle { vertical-stretch: 1; }
+                    }
+                }
+            }
+            Rectangle { width: 1px; background: #dce4ed; }
+            Rectangle {
+                horizontal-stretch: 4; background: #f1f5fa;
+                VerticalLayout {
+                    padding: 22px; spacing: 14px;
+                    Text { text: "Preview"; color: #68798a; font-size: 12px; }
+                    Text { text: root.preview-title; color: #17283a; font-size: 21px; font-weight: 600; wrap: word-wrap; }
+                    Text { text: root.preview-path; color: #68798a; font-size: 11px; wrap: char-wrap; }
+                    Rectangle { height: 1px; background: #dce4ed; }
+                    ScrollView {
+                        Text { text: root.preview-body; color: #34485c; font-size: 13px; wrap: word-wrap; }
+                    }
+                    HorizontalLayout {
+                        spacing: 5px;
+                        Button { text: "Open"; enabled: root.results.length > 0; clicked => { root.activate(root.selected); } }
+                        Button { text: "Reveal"; enabled: root.results.length > 0; clicked => { root.reveal(root.selected); } }
+                        Button { text: "Copy"; enabled: root.results.length > 0; clicked => { root.copy-path(root.selected); } }
+                    }
+                }
+            }
+        }
+        Rectangle { height: 1px; background: #dce4ed; }
+        Rectangle {
+            height: 38px;
+            HorizontalLayout {
+                padding-left: 20px; padding-right: 20px; spacing: 10px;
+                Text { text: root.status; color: #68798a; font-size: 11px; overflow: elide; }
+                Rectangle { horizontal-stretch: 1; }
+                Text { text: "↑↓ Navigate    ↵ Open    Esc Hide"; color: #68798a; font-size: 11px; }
+            }
+        }
+    }
+}
