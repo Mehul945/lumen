@@ -79,3 +79,13 @@ Clipboard controls are functional; no clipboard history monitoring was introduce
 Both release targets build, ten tests and lint checks pass, and a refreshed real
 recording includes mode controls and clipboard non-persistence checks. Updated
 measurement details are in VALIDATION.md and measurements/v0.3/.
+
+## v0.3.1 native application icons
+
+Replace the generic Apple-style symbol with each application's installed icon in
+the result list and detail panel. Use a neutral grid for Applications mode and a
+neutral fallback when icon resolution fails. Keep decoding off the search/UI
+threads, bound the cache, reject obsolete result updates, and release OS handles.
+Ship refreshed Linux/Windows builds, a native recording and measurements. Native
+Linux checks, 13 tests and Linux/Windows-target lint checks pass; Windows runtime
+acceptance remains open. See CHANGES-v0.3.1.md and measurements/v0.3.1/.

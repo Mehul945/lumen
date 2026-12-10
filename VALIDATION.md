@@ -143,3 +143,34 @@ The supplied Linux binary requires x86_64 and glibc 2.39 or later, plus desktop
 runtime libraries and fonts. Build from source on older distributions. The Windows
 binary targets x86_64 and is unsigned. Source and a full Git history bundle are
 included so the release can be reviewed and rebuilt.
+
+
+## Version 0.3.1 native application icons
+
+- `cargo test`: 13 tests passed (10 search/behavior tests and 3 icon tests).
+- Native and Windows-target Clippy with all targets and warnings denied passed.
+- Optimized Linux and Windows GNU x86_64 builds passed.
+- Icon tests cover desktop-entry section selection and escaping, PNG premultiplied
+  alpha, SVG aspect ratio/transparency, repeated-cache reuse, refresh after file
+  changes, invalid-image fallback, bounded negative caching and Windows black/white
+  icon composition/channel ordering.
+- The native Linux UI shows the installed Mousepad icon in both list and preview;
+  Thunar results have their own icons. The Applications control uses a neutral grid.
+- Search-generation and result-path guards prevent obsolete asynchronous icon
+  callbacks from changing newer results. This guard was reviewed in code; Windows
+  runtime behavior remains unverified.
+
+The worker sleeps on a channel when idle. Its cache holds at most 128 entries and
+2 MiB of decoded pixel data. That bound excludes temporary decoder allocations,
+icon-theme lookup metadata and toolkit image copies. Icons are not stored in the
+SQLite index. The prior automatic indexing behavior is unchanged.
+
+
+The refreshed optimized Linux recording passed all nine interaction checks in
+`measurements/v0.3.1/ui-checks.json`. Its small demo index measured 58.34 MiB hidden
+RSS, 0.20% process CPU across a 5.00-second settled hidden sample, and 16.31 ms
+between launching the IPC toggle and observing a visible window. These are short
+headless X11 samples, not battery-life or production Windows measurements. The
+initial below-50-MiB RSS target remains unmet. Earlier 100k-file search benchmarks
+are historical; they were not rerun for this icon-only change. The separate icon
+worker does not change the SQLite search query path.

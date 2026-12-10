@@ -1,0 +1,5 @@
+Native optimized Linux app under isolated X11/Xvfb, 1180x780, software renderer.
+Visually reviewed Mousepad native icon in result row and detail preview.
+Visually reviewed distinct Thunar native result icons.
+Visually reviewed neutral grid Applications control.
+No generated or simulated UI. No Windows runtime available for validation.

@@ -4,7 +4,7 @@ A native, local-first file and application search palette for Windows and Linux.
 Rust + Slint, with a SQLite trigram index. No browser runtime or background network
 service. This is a first working release, not complete macOS Spotlight parity.
 
-Version 0.3 follows the macOS 26 Tahoe design supplied in the reference article:
+Version 0.3.1 follows the macOS 26 Tahoe design supplied in the reference article:
 a large search pill, four detached circular mode controls, translucent glass-style
 surfaces, soft selected rows, category chips and a single results list. Tab opens
 the optional detail preview. The panel is frameless, stays above normal windows
@@ -13,6 +13,18 @@ opens with Ctrl+, or the sliders icon. Rounded transparency depends on desktop
 compositing; cached SVG surfaces and static shadows add no continuous blur pass.
 On Wayland, client window positioning is compositor-controlled; centering and
 dragging may be constrained by that compositor.
+
+Application results and their detail previews use native application icons.
+Linux reads each desktop entry's Icon field and resolves it through the selected
+icon theme (PNG/SVG/ICO/JPEG). Windows asks the Shell for the shortcut or executable
+icon. A neutral application-window icon is used when an icon cannot be loaded;
+the Applications mode control uses a neutral grid.
+
+Icons load on a separate sleeping worker so decoding does not hold up search.
+The cache is limited to 128 entries at 64×64 pixels (at most 2 MiB of cached pixel
+data, excluding toolkit copies and decoding overhead). Old search generations
+cannot update new result rows. Reindex or restart refreshes the icon cache after
+an icon/theme change. Linux can explicitly select a theme with LUMEN_ICON_THEME.
 
 ## Build and run
 
