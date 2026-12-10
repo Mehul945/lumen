@@ -58,7 +58,8 @@ def main():
         depends = next(line.removeprefix('shlibs:Depends=') for line in result.splitlines() if line.startswith('shlibs:Depends='))
         # Winit/font loading and xdg-open also use dlopen/subprocesses. Those do
         # not appear in ELF NEEDED records, so declare desktop runtime support.
-        desktop_dependencies = 'libx11-6, libx11-xcb1, libxcb1, libxcb-render0, libxcb-shm0, libxfixes3, libxcursor1, libxi6, libxrandr2, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libwayland-egl1, libfontconfig1, fonts-dejavu-core, hicolor-icon-theme, xdg-utils'
+        # libglib2.0-bin provides the gio command used to launch applications.
+        desktop_dependencies = 'libx11-6, libx11-xcb1, libxcb1, libxcb-render0, libxcb-shm0, libxfixes3, libxcursor1, libxi6, libxrandr2, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libwayland-cursor0, libwayland-egl1, libfontconfig1, fonts-dejavu-core, hicolor-icon-theme, xdg-utils, libglib2.0-bin'
         depends += ', ' + desktop_dependencies
         size = sum(p.stat().st_size for p in stage.rglob('*') if p.is_file()) // 1024 + 1
         (control / 'control').write_text(f'Package: lumen\nVersion: {version}\nArchitecture: amd64\nMaintainer: Lumen contributors <noreply@example.invalid>\nSection: utils\nPriority: optional\nDepends: {depends}\nInstalled-Size: {size}\nDescription: Fast local file and application search\n Native Rust search palette with automatic filename indexing, application\n launching, calculator and on-demand text clipboard access.\n')

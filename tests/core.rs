@@ -162,6 +162,19 @@ fn live_creation_rename_deletion_and_rebuild() {
     f.file("Fresh.md", "new");
     index.rebuild(&f.0).unwrap();
     assert_eq!(index.search("Fresh", "File").unwrap().len(), 1);
+    // An event for the search folder itself never adds it as a result.
+    let before = index.count();
+    index.update_path(&f.0, &f.0).unwrap();
+    assert_eq!(index.count(), before);
+}
+
+#[test]
+fn short_queries_fold_non_ascii_case() {
+    let f = Fixture::new();
+    f.file("Über.txt", "x");
+    let mut index = Index::open(std::path::Path::new(":memory:")).unwrap();
+    index.rebuild(&f.0).unwrap();
+    assert_eq!(index.search("üb", "File").unwrap()[0].name, "Über.txt");
 }
 
 #[test]
@@ -197,6 +210,11 @@ fn arithmetic_conversions_and_safe_limits() {
     assert!(quick::answer("1 kg to km").is_none());
     assert!(quick::answer("1 / 0").is_none());
     assert!(quick::answer(&"1+".repeat(200)).is_none());
+    assert!(quick::answer("2024-01-05").is_none());
+    assert!(quick::answer("05/01/2024").is_none());
+    assert_eq!(quick::answer("= 2024-1-5").unwrap().name, "2018");
+    assert_eq!(quick::answer("10 - 3").unwrap().name, "7");
+    assert_eq!(quick::answer("0.5 * 4").unwrap().name, "2");
     assert!(quick::web("? café & cats")
         .path
         .ends_with("caf%C3%A9%20%26%20cats"));

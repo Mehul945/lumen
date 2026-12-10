@@ -20,8 +20,14 @@ pub fn answer(query: &str) -> Option<Hit> {
             number(result),
         ));
     }
+    let explicit = q.starts_with('=');
     let expr = q.strip_prefix('=').unwrap_or(q).trim();
     if !expr.chars().any(|c| c.is_ascii_digit()) || !expr.chars().any(|c| "+-*/^%".contains(c)) {
+        return None;
+    }
+    // Dates and IDs such as 2024-01-05 or 05/01/2024 are searches, not sums;
+    // a leading '=' still forces the calculator.
+    if !explicit && looks_like_identifier(expr) {
         return None;
     }
     let result = meval::eval_str(expr).ok()?;
@@ -33,6 +39,15 @@ pub fn answer(query: &str) -> Option<Hit> {
         "Calculator · Enter to copy",
         number(result),
     ))
+}
+
+fn looks_like_identifier(expr: &str) -> bool {
+    let dashed =
+        expr.chars().all(|c| c.is_ascii_digit() || c == '-') && expr.matches('-').count() >= 2;
+    let leading_zero = expr
+        .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .any(|t| t.len() > 1 && t.starts_with('0') && !t.starts_with("0."));
+    dashed || leading_zero
 }
 
 fn number(n: f64) -> String {

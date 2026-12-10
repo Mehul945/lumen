@@ -30,11 +30,16 @@ enum Work {
     Paths(Vec<PathBuf>),
     Root(PathBuf),
     Reindex,
-    Preview(Hit, u64),
     Used(String),
-    RefreshClipboard,
+}
+/// Searches and previews run on their own thread and read connection, so a
+/// rebuild on the index worker never blocks typing or launching.
+enum Lookup {
+    Wake,
+    Preview(Hit, u64),
 }
 type Pending = Arc<Mutex<Option<(String, String, u64)>>>;
+type ActiveRoot = Arc<Mutex<PathBuf>>;
 
 struct IconBatch {
     apps: Vec<(usize, String)>,
@@ -273,79 +278,57 @@ fn watch_tree(
     ok
 }
 
-fn start_worker(
+fn clear_searching(weak: &slint::Weak<AppWindow>, generation: &Arc<AtomicU64>, g: u64) {
+    let gen = generation.clone();
+    let _ = weak.upgrade_in_event_loop(move |ui| {
+        if gen.load(Ordering::Relaxed) == g {
+            ui.set_searching(false);
+        }
+    });
+}
+
+fn start_searcher(
     weak: slint::Weak<AppWindow>,
-    tx: SyncSender<Work>,
-    rx: mpsc::Receiver<Work>,
+    rx: mpsc::Receiver<Lookup>,
     pending: Pending,
     generation: Arc<AtomicU64>,
-    initial: Settings,
+    index: Option<Index>,
     icon_requests: IconRequests,
+    clipboard_stale: Arc<AtomicBool>,
 ) {
-    std::thread::spawn(move || {
-        let dir = settings::data_dir();
-        if let Err(e) = std::fs::create_dir_all(&dir) {
-            ui_status(&weak, format!("Cannot create index: {e}"));
-            return;
-        }
-        let mut index = match Index::open(&dir.join("index.db")) {
-            Ok(i) => i,
-            Err(e) => {
-                ui_status(&weak, format!("Cannot open index: {e}"));
-                return;
-            }
-        };
-        let overflow = Arc::new(AtomicBool::new(false));
-        let over = overflow.clone();
-        let watch_tx = tx.clone();
-        let mut watcher =
-            notify::recommended_watcher(move |event: notify::Result<notify::Event>| match event {
-                Ok(e) if !matches!(e.kind, notify::EventKind::Access(_)) => {
-                    if e.paths.len() > 256 || watch_tx.try_send(Work::Paths(e.paths)).is_err() {
-                        over.store(true, Ordering::Relaxed);
-                        let _ = watch_tx.try_send(Work::Wake);
-                    }
-                }
-                Err(_) => {
-                    over.store(true, Ordering::Relaxed);
-                    let _ = watch_tx.try_send(Work::Wake);
-                }
-                _ => {}
-            })
-            .ok();
-        let mut config = initial;
-        let mut watched = HashSet::new();
-        let mut watch_ok = watch_tree(&mut watcher, &config.root, &mut watched);
-        let rebuild = |index: &mut Index, root: &std::path::Path| {
-            ui_status(&weak, "Updating local index…".into());
-            match index.rebuild(root) {
-                Ok((n, skipped, ms)) => ui_status(
-                    &weak,
-                    format!(
-                        "{n} items indexed • {ms} ms{}",
-                        if skipped > 0 {
-                            format!(" • {skipped} inaccessible paths")
-                        } else {
-                            String::new()
+    std::thread::Builder::new()
+        .name("lumen-search".into())
+        .spawn(move || {
+            let mut clipboard_cache: Option<Result<String, String>> = None;
+            // A request may already be waiting from before this thread started.
+            let mut next = Some(Lookup::Wake);
+            while let Some(msg) = next.take().or_else(|| rx.recv().ok()) {
+                if let Lookup::Preview(hit, g) = msg {
+                    let body = actions::preview(&hit);
+                    let gen = generation.clone();
+                    let _ = weak.upgrade_in_event_loop(move |ui| {
+                        if gen.load(Ordering::Relaxed) != g {
+                            return;
                         }
-                    ),
-                ),
-                Err(e) => ui_status(&weak, format!("Index failed: {e}")),
-            }
-        };
-        rebuild(&mut index, &config.root);
-        if !watch_ok {
-            ui_status(
-                &weak,
-                "Live updates unavailable. Use Settings → Reindex.".into(),
-            );
-        }
-        let mut dirty = HashSet::new();
-        let mut dirty_since = Instant::now();
-        let mut clipboard_cache: Option<Result<String, String>> = None;
-        loop {
-            let request = pending.lock().unwrap().take();
-            if let Some((query, filter, g)) = request {
+                        let valid = RESULTS.with(|r| {
+                            r.borrow()
+                                .get(ui.get_selected().max(0) as usize)
+                                .is_some_and(|h| h.path == hit.path)
+                        });
+                        if valid {
+                            ui.set_preview_title(hit.name.into());
+                            ui.set_preview_path(hit.path.into());
+                            ui.set_preview_body(body.into());
+                        }
+                    });
+                }
+                let request = pending.lock().unwrap().take();
+                let Some((query, filter, g)) = request else {
+                    continue;
+                };
+                if clipboard_stale.swap(false, Ordering::Relaxed) {
+                    clipboard_cache = None;
+                }
                 let start = Instant::now();
                 let result = if filter == "Action" {
                     Ok(quick::local_actions(&query))
@@ -357,9 +340,13 @@ fn start_worker(
                             Ok(vec![])
                         }
                     }
-                } else {
+                } else if let Some(index) = index.as_ref() {
                     index.search(&query, &filter)
+                } else {
+                    // Without an index, answers, actions and web search still work.
+                    Ok(vec![])
                 };
+                let total = index.as_ref().map_or(0, Index::count);
                 match result {
                     Ok(mut hits) => {
                         if filter == "All" {
@@ -380,7 +367,6 @@ fn start_worker(
                             }
                         }
                         let elapsed = start.elapsed().as_secs_f64() * 1000.0;
-                        let total = index.count();
                         let gen = generation.clone();
                         let load_icons = !(query.trim().is_empty() && filter == "All");
                         let icon_dispatch = icon_requests.clone();
@@ -401,6 +387,8 @@ fn start_worker(
                                             "Folder" => "Folders",
                                             "Answer" => "Answers",
                                             "Web" => "Search the Web",
+                                            "Action" => "Actions",
+                                            "Clipboard" => "Clipboard",
                                             _ => "Documents",
                                         }
                                     } else {
@@ -452,9 +440,115 @@ fn start_worker(
                             ui.invoke_choose(0);
                         });
                     }
-                    Err(e) => ui_status(&weak, format!("Search failed: {e}")),
+                    Err(e) => {
+                        ui_status(&weak, format!("Search failed: {e}"));
+                        clear_searching(&weak, &generation, g);
+                    }
                 }
             }
+        })
+        .expect("start search worker");
+}
+
+fn show_root(weak: &slint::Weak<AppWindow>, root: &std::path::Path) {
+    let text = root.to_string_lossy().into_owned();
+    let _ = weak.upgrade_in_event_loop(move |ui| ui.set_root_path(text.into()));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn start_worker(
+    weak: slint::Weak<AppWindow>,
+    tx: SyncSender<Work>,
+    rx: mpsc::Receiver<Work>,
+    pending: Pending,
+    generation: Arc<AtomicU64>,
+    initial: Settings,
+    icon_requests: IconRequests,
+    lookups: mpsc::Receiver<Lookup>,
+    clipboard_stale: Arc<AtomicBool>,
+    active_root: ActiveRoot,
+) {
+    std::thread::spawn(move || {
+        let searcher = |index: Option<Index>| {
+            start_searcher(
+                weak.clone(),
+                lookups,
+                pending.clone(),
+                generation.clone(),
+                index,
+                icon_requests.clone(),
+                clipboard_stale,
+            )
+        };
+        let dir = settings::data_dir();
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            ui_status(&weak, format!("Cannot create index: {e}"));
+            searcher(None);
+            return;
+        }
+        let mut index = match Index::open(&dir.join("index.db")) {
+            Ok(i) => i,
+            Err(e) => {
+                ui_status(&weak, format!("Cannot open index: {e}"));
+                searcher(None);
+                return;
+            }
+        };
+        match Index::open_reader(&dir.join("index.db")) {
+            Ok(reader) => searcher(Some(reader)),
+            Err(e) => {
+                ui_status(&weak, format!("Cannot open index for search: {e}"));
+                searcher(None);
+            }
+        }
+        let overflow = Arc::new(AtomicBool::new(false));
+        let over = overflow.clone();
+        let watch_tx = tx.clone();
+        let mut watcher =
+            notify::recommended_watcher(move |event: notify::Result<notify::Event>| match event {
+                Ok(e) if !matches!(e.kind, notify::EventKind::Access(_)) => {
+                    if watch_tx.try_send(Work::Paths(e.paths)).is_err() {
+                        over.store(true, Ordering::Relaxed);
+                        let _ = watch_tx.try_send(Work::Wake);
+                    }
+                }
+                Err(_) => {
+                    over.store(true, Ordering::Relaxed);
+                    let _ = watch_tx.try_send(Work::Wake);
+                }
+                _ => {}
+            })
+            .ok();
+        let mut config = initial;
+        let mut watched = HashSet::new();
+        let mut watch_ok = watch_tree(&mut watcher, &config.root, &mut watched);
+        let rebuild = |index: &mut Index, root: &std::path::Path| {
+            ui_status(&weak, "Updating local index…".into());
+            match index.rebuild(root) {
+                Ok((n, skipped, ms)) => ui_status(
+                    &weak,
+                    format!(
+                        "{n} items indexed • {ms} ms{}",
+                        if skipped > 0 {
+                            format!(" • {skipped} inaccessible paths")
+                        } else {
+                            String::new()
+                        }
+                    ),
+                ),
+                Err(e) => ui_status(&weak, format!("Index failed: {e}")),
+            }
+        };
+        rebuild(&mut index, &config.root);
+        if !watch_ok {
+            ui_status(
+                &weak,
+                "Live updates unavailable. Use Settings → Reindex.".into(),
+            );
+        }
+        let mut dirty = HashSet::new();
+        let mut dirty_since = Instant::now();
+        loop {
             let msg = if dirty.is_empty() {
                 rx.recv().ok()
             } else {
@@ -477,10 +571,6 @@ fn start_worker(
             };
             match msg {
                 Work::Wake => {}
-                Work::RefreshClipboard => {
-                    clipboard_cache = None;
-                    refresh(&pending, &generation, &weak);
-                }
                 Work::Paths(paths) => {
                     if dirty.is_empty() {
                         dirty_since = Instant::now();
@@ -516,20 +606,25 @@ fn start_worker(
                 Work::Root(root) => {
                     if !root.is_dir() {
                         ui_status(&weak, "Choose an existing folder; index unchanged.".into());
+                        show_root(&weak, &config.root);
                         continue;
                     }
                     let root = match dunce::canonicalize(root) {
                         Ok(r) => r,
                         Err(e) => {
                             ui_status(&weak, format!("Cannot read folder: {e}"));
+                            show_root(&weak, &config.root);
                             continue;
                         }
                     };
                     let next = Settings { root };
                     if let Err(e) = next.save() {
                         ui_status(&weak, format!("Could not save settings: {e}"));
+                        show_root(&weak, &config.root);
                         continue;
                     }
+                    *active_root.lock().unwrap() = next.root.clone();
+                    show_root(&weak, &next.root);
                     if let Some(w) = watcher.as_mut() {
                         for p in watched.drain() {
                             let _ = w.unwatch(&p);
@@ -546,25 +641,6 @@ fn start_worker(
                     icon_requests.invalidate();
                     rebuild(&mut index, &config.root);
                     refresh(&pending, &generation, &weak);
-                }
-                Work::Preview(hit, g) => {
-                    let body = actions::preview(&hit);
-                    let gen = generation.clone();
-                    let _ = weak.upgrade_in_event_loop(move |ui| {
-                        if gen.load(Ordering::Relaxed) != g {
-                            return;
-                        }
-                        let valid = RESULTS.with(|r| {
-                            r.borrow()
-                                .get(ui.get_selected().max(0) as usize)
-                                .is_some_and(|h| h.path == hit.path)
-                        });
-                        if valid {
-                            ui.set_preview_title(hit.name.into());
-                            ui.set_preview_path(hit.path.into());
-                            ui.set_preview_body(body.into());
-                        }
-                    });
                 }
                 Work::Used(path) => {
                     let _ = index.record(&path);
@@ -677,6 +753,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let mut reply = [0; 11];
                 stream.read_exact(&mut reply)?;
                 if &reply == b"LUMEN/1 OK\n" {
+                    if std::env::args().any(|a| a == "--root") {
+                        return Err("Lumen is already running; --root was not applied. Change the folder in Settings, or quit Lumen and start it again with --root.".into());
+                    }
                     return Ok(());
                 }
                 return Err("Port 38471 is occupied by another service".into());
@@ -686,14 +765,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let mut config = Settings::load();
     let args: Vec<String> = std::env::args().collect();
-    if let Some(pos) = args.iter().position(|a| a == "--root") {
+    let explicit_root = args.iter().position(|a| a == "--root");
+    if let Some(pos) = explicit_root {
         config.root = PathBuf::from(args.get(pos + 1).ok_or("--root requires a folder")?);
     }
-    config.root = dunce::canonicalize(&config.root)?;
-    if !config.root.is_dir() {
-        return Err("Search root must be a directory".into());
+    let mut startup_notice = None;
+    match dunce::canonicalize(&config.root) {
+        Ok(root) if root.is_dir() => {
+            config.root = root;
+            config.save()?;
+        }
+        Ok(_) if explicit_root.is_some() => return Err("Search root must be a directory".into()),
+        Err(e) if explicit_root.is_some() => return Err(e.into()),
+        _ => {
+            // A saved folder on an unplugged drive must not stop Lumen starting.
+            // Settings are not overwritten, so the folder returns once available.
+            startup_notice = Some(format!(
+                "Search folder {} is unavailable; searching your home folder instead.",
+                config.root.display()
+            ));
+            config.root = dunce::canonicalize(settings::home())?;
+        }
     }
-    config.save()?;
+    let active_root: ActiveRoot = Arc::new(Mutex::new(config.root.clone()));
     let ui = AppWindow::new()?;
     #[cfg(windows)]
     ui.set_ui_font("Segoe UI".into());
@@ -719,15 +813,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pending: Pending = Arc::new(Mutex::new(None));
     let generation = Arc::new(AtomicU64::new(0));
     let icon_requests = IconRequests::start(ui.as_weak(), generation.clone());
-    let (tx, rx) = mpsc::sync_channel(64);
+    // Large enough that ordinary bursts of file events (unzip, checkout) queue
+    // as path updates instead of overflowing into a full rebuild.
+    let (tx, rx) = mpsc::sync_channel(4096);
+    let (lookup_tx, lookup_rx) = mpsc::sync_channel::<Lookup>(16);
+    let clipboard_stale = Arc::new(AtomicBool::new(false));
     let weak = ui.as_weak();
     let p = pending.clone();
     let g = generation.clone();
-    let t = tx.clone();
+    let t = lookup_tx.clone();
     ui.on_search(move |q, f| {
         let id = g.fetch_add(1, Ordering::Relaxed) + 1;
         *p.lock().unwrap() = Some((q.to_string(), f.to_string(), id));
-        let _ = t.try_send(Work::Wake);
+        let _ = t.try_send(Lookup::Wake);
         if let Some(ui) = weak.upgrade() {
             ui.set_searching(true);
             ui.set_notification("".into());
@@ -735,10 +833,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     let weak = ui.as_weak();
-    let t = tx.clone();
+    let t = lookup_tx.clone();
     let g = generation.clone();
     ui.on_choose(move |i|{
-        if let Some(h)=RESULTS.with(|r|r.borrow().get(i.max(0) as usize).cloned()){let _=t.try_send(Work::Preview(h,g.load(Ordering::Relaxed)));}
+        if let Some(h)=RESULTS.with(|r|r.borrow().get(i.max(0) as usize).cloned()){let _=t.try_send(Lookup::Preview(h,g.load(Ordering::Relaxed)));}
         else if let Some(ui)=weak.upgrade(){ui.set_preview_title("No matching items".into());ui.set_preview_path("".into());ui.set_preview_body("Try fewer letters, another filter, or choose a folder in Settings.\n\nExamples:\n  budget\n  24 * 7\n  10 km to mi\n  ? rust documentation".into());}
     });
     let (launch_tx, launch_rx) = mpsc::sync_channel::<(Hit, bool, u64)>(1);
@@ -781,6 +879,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let launch_generation = generation.clone();
         let weak = ui.as_weak();
         let t = tx.clone();
+        let active_root = active_root.clone();
         let callback = move |i: i32| {
             if weak.upgrade().is_some_and(|ui| ui.get_searching()) {
                 return;
@@ -805,7 +904,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         }
                         "lumen:folder" => {
                             let mut folder = h.clone();
-                            folder.path = ui.get_root_path().to_string();
+                            // The indexed folder, not unsaved text in the Settings field.
+                            let root = active_root.lock().unwrap().clone();
+                            folder.path = root.to_string_lossy().into_owned();
                             folder.kind = "Folder".into();
                             match actions::open(&folder, false) {
                                 Ok(()) => {
@@ -892,9 +993,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.on_reindex(move || {
         let _ = t.try_send(Work::Reindex);
     });
-    let t = tx.clone();
+    let stale = clipboard_stale.clone();
+    let weak = ui.as_weak();
     ui.on_refresh_clipboard(move || {
-        let _ = t.try_send(Work::RefreshClipboard);
+        stale.store(true, Ordering::Relaxed);
+        if let Some(ui) = weak.upgrade() {
+            ui.invoke_search(ui.get_query(), ui.get_filter());
+        }
     });
     let weak = ui.as_weak();
     ui.on_dismiss(move || {
@@ -961,9 +1066,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         generation,
         config,
         icon_requests,
+        lookup_rx,
+        clipboard_stale,
+        active_root,
     );
     ui.invoke_search("".into(), "All".into());
     show_palette(&ui, true);
+    if let Some(notice) = startup_notice {
+        ui.set_notification(notice.clone().into());
+        ui.set_status(notice.into());
+    }
     slint::run_event_loop_until_quit()?;
     drop(manager);
     Ok(())

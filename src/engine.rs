@@ -49,6 +49,27 @@ impl Index {
               INSERT INTO names(names,rowid,name) VALUES('delete',old.id,old.name);
               INSERT INTO names(rowid,name) VALUES(new.id,new.name); END;
             CREATE TABLE IF NOT EXISTS usage(path TEXT PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0);")?;
+        // SQLite LIKE folds ASCII only, so a Rust-lowercased copy serves LIKE passes.
+        let has_fold: bool = conn.query_row(
+            "SELECT count(*) FROM pragma_table_info('entries') WHERE name='name_fold'",
+            [],
+            |r| r.get::<_, i64>(0).map(|n| n > 0),
+        )?;
+        if !has_fold {
+            conn.execute_batch("ALTER TABLE entries ADD COLUMN name_fold TEXT NOT NULL DEFAULT '';")?;
+        }
+        conn.execute_batch(
+            "CREATE INDEX IF NOT EXISTS entries_fold ON entries(name_fold COLLATE NOCASE);",
+        )?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        Ok(Self { conn })
+    }
+
+    /// A second connection for searches. WAL lets it read the last committed
+    /// index while a rebuild transaction runs on the writer connection.
+    pub fn open_reader(path: &Path) -> rusqlite::Result<Self> {
+        let conn = Connection::open(path)?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
         Ok(Self { conn })
     }
 
@@ -67,8 +88,8 @@ impl Index {
         {
             let mut insert = tx
                 .prepare(
-                    "INSERT INTO entries(path,name,kind,seen) VALUES(?1,?2,?3,1)
-                ON CONFLICT(path) DO UPDATE SET seen=1,name=excluded.name,kind=excluded.kind",
+                    "INSERT INTO entries(path,name,kind,seen,name_fold) VALUES(?1,?2,?3,1,?4)
+                ON CONFLICT(path) DO UPDATE SET seen=1,name=excluded.name,kind=excluded.kind,name_fold=excluded.name_fold",
                 )
                 .map_err(|e| e.to_string())?;
             for entry in WalkDir::new(root)
@@ -78,15 +99,17 @@ impl Index {
             {
                 match entry {
                     Ok(e) if e.depth() > 0 && !e.file_type().is_symlink() => {
+                        let name = e.file_name().to_string_lossy();
                         insert
                             .execute(params![
                                 e.path().to_string_lossy(),
-                                e.file_name().to_string_lossy(),
+                                name,
                                 if e.file_type().is_dir() {
                                     "Folder"
                                 } else {
                                     "File"
-                                }
+                                },
+                                name.to_lowercase()
                             ])
                             .map_err(|e| e.to_string())?;
                         count += 1;
@@ -97,7 +120,12 @@ impl Index {
             }
             for (name, path) in applications() {
                 insert
-                    .execute(params![path.to_string_lossy(), name, "App"])
+                    .execute(params![
+                        path.to_string_lossy(),
+                        name,
+                        "App",
+                        name.to_lowercase()
+                    ])
                     .map_err(|e| e.to_string())?;
                 count += 1;
             }
@@ -137,20 +165,23 @@ impl Index {
                 .filter_entry(allowed)
                 .filter_map(Result::ok)
             {
-                if e.file_type().is_symlink() {
+                // The search folder itself is never an entry (matches rebuild).
+                if e.file_type().is_symlink() || (e.depth() == 0 && path == root) {
                     continue;
                 }
+                let name = e.file_name().to_string_lossy();
                 self.conn.execute(
-                    "INSERT INTO entries(path,name,kind,seen) VALUES(?1,?2,?3,1)
-                    ON CONFLICT(path) DO UPDATE SET name=excluded.name,kind=excluded.kind,seen=1",
+                    "INSERT INTO entries(path,name,kind,seen,name_fold) VALUES(?1,?2,?3,1,?4)
+                    ON CONFLICT(path) DO UPDATE SET name=excluded.name,kind=excluded.kind,seen=1,name_fold=excluded.name_fold",
                     params![
                         e.path().to_string_lossy(),
-                        e.file_name().to_string_lossy(),
+                        name,
                         if e.file_type().is_dir() {
                             "Folder"
                         } else {
                             "File"
-                        }
+                        },
+                        name.to_lowercase()
                     ],
                 )?;
             }
@@ -209,7 +240,7 @@ impl Index {
             // Rank candidates in Rust rather than sorting all disk matches.
             let escaped = q.replace('!', "!!").replace('%', "!%").replace('_', "!_");
             let prefix = format!("{escaped}%");
-            let mut stmt=self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE e.name LIKE ?1 ESCAPE '!' AND (?2='' OR e.kind=?2) LIMIT 64")?;
+            let mut stmt=self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE (e.name LIKE ?1 ESCAPE '!' OR e.name_fold LIKE ?1 ESCAPE '!') AND (?2='' OR e.kind=?2) LIMIT 64")?;
             for row in stmt.query_map(params![prefix, kind], row_hit)? {
                 hits.push(row?);
             }
@@ -228,7 +259,7 @@ impl Index {
                     }
                 }
             } else {
-                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE e.name LIKE ?1 ESCAPE '!' AND (?2='' OR e.kind=?2) LIMIT 512")?;
+                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE (e.name LIKE ?1 ESCAPE '!' OR e.name_fold LIKE ?1 ESCAPE '!') AND (?2='' OR e.kind=?2) LIMIT 512")?;
                 for row in stmt.query_map(params![literal, kind], row_hit)? {
                     let h = row?;
                     if !hits.iter().any(|x| x.path == h.path) {
@@ -249,7 +280,7 @@ impl Index {
                         .collect::<Vec<_>>()
                         .join("%")
                 );
-                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE e.name LIKE ?1 ESCAPE '!' AND (?2='' OR e.kind=?2) LIMIT 512")?;
+                let mut stmt = self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE (e.name LIKE ?1 ESCAPE '!' OR e.name_fold LIKE ?1 ESCAPE '!') AND (?2='' OR e.kind=?2) LIMIT 512")?;
                 for row in stmt.query_map(params![pattern, kind], row_hit)? {
                     let h = row?;
                     if !hits.iter().any(|x| x.path == h.path) {
