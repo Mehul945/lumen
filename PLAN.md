@@ -69,3 +69,13 @@ resulting behavior. The new release retains the existing native search engine an
 adds collapsed/expanded search states, grouped results, static material/shadow,
 monitor centering and focus restoration. Updated builds and a real UI recording
 are included with the v0.2 release.
+
+## v0.3 supplied Tahoe reference
+
+Inspected the images in the user's 9to5Mac article and followed DESIGN-TAHOE.md.
+Added the detached circular modes, glass-style material, soft single-list layout,
+category chips and optional detail preview. Local Actions and current-text
+Clipboard controls are functional; no clipboard history monitoring was introduced.
+Both release targets build, ten tests and lint checks pass, and a refreshed real
+recording includes mode controls and clipboard non-persistence checks. Updated
+measurement details are in VALIDATION.md and measurements/v0.3/.

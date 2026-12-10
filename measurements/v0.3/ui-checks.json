@@ -1,0 +1,11 @@
+[
+  "Application mode and launch passed",
+  "File filtering, selection, preview and reveal passed",
+  "File opening passed",
+  "Calculator result and independent clipboard verification passed",
+  "Actions, reindex and preferences exercised",
+  "Current clipboard read, copy, explicit refresh and no usage-history persistence passed",
+  "Live creation, rename and deletion exercised",
+  "Global hotkey, hide/show and single-instance toggle passed",
+  "Quit action passed"
+]

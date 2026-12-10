@@ -1,0 +1,67 @@
+## tahoe-native.log
+   Compiling lumen v0.3.0 (/workspace/scratch/941e0f9f32b9/lumen)
+    Finished `release` profile [optimized] target(s) in 1m 08s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+
+
+## tahoe-windows.log
+   Compiling lumen v0.3.0 (/workspace/scratch/941e0f9f32b9/lumen)
+    Finished `release` profile [optimized] target(s) in 44.74s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+
+
+## tahoe-test.log
+   Compiling lumen v0.3.0 (/workspace/scratch/941e0f9f32b9/lumen)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.13s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running unittests src/lib.rs (lumen/target/debug/build/lumen/c16d35c4cb31e4b8/out/lumen-c16d35c4cb31e4b8)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests src/main.rs (lumen/target/debug/build/lumen/1a1cb6764f79d435/out/lumen-1a1cb6764f79d435)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/core.rs (lumen/target/debug/build/lumen/d4ec0fcbc49e5efa/out/core-d4ec0fcbc49e5efa)
+
+running 10 tests
+test current_clipboard_view_filters_text_without_creating_history ... ok
+test arithmetic_conversions_and_safe_limits ... ok
+test local_action_keys_are_explicit_and_exact_matches_rank_first ... ok
+test preview_is_bounded_and_binary_is_not_decoded ... ok
+test does_not_follow_symlinks ... ok
+test invalid_root_does_not_destroy_existing_index ... ok
+test ranking_fuzzy_filters_and_usage ... ok
+test live_creation_rename_deletion_and_rebuild ... ok
+test persistence_exclusions_and_literal_sql_characters ... ok
+test exact_prefix_is_not_lost_behind_large_substring_candidate_set ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+   Doc-tests lumen
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+## tahoe-clippy.log
+   Compiling lumen v0.3.0 (/workspace/scratch/941e0f9f32b9/lumen)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.76s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+
+
+## tahoe-windows-clippy.log
+   Compiling lumen v0.3.0 (/workspace/scratch/941e0f9f32b9/lumen)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.63s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`

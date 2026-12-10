@@ -1,0 +1,70 @@
+[
+  [
+    1.9050003174925223e-06,
+    "Lumen 0.3 \u2022 The Tahoe-inspired pill launcher and four detached modes"
+  ],
+  [
+    2.2058203280003,
+    "Reposition \u2022 Drag the search icon to move the floating launcher"
+  ],
+  [
+    2.9350103700003274,
+    "Applications \u2022 Browse and launch installed apps"
+  ],
+  [
+    7.966279641000256,
+    "Files \u2022 Soft list rows, category chips, and clear location labels"
+  ],
+  [
+    13.172055596000064,
+    "Preview \u2022 Tab opens the detail view; Ctrl+O reveals the file"
+  ],
+  [
+    16.379555580000215,
+    "Open \u2022 Files use your configured desktop application"
+  ],
+  [
+    20.36603416800017,
+    "Calculator \u2022 Return copies the answer"
+  ],
+  [
+    23.186957351000274,
+    "Conversions \u2022 10 kilometers to miles"
+  ],
+  [
+    25.41145832400025,
+    "Actions \u2022 Existing local commands with short keys"
+  ],
+  [
+    30.518962119000207,
+    "Settings \u2022 The st action opens preferences"
+  ],
+  [
+    37.610244543000135,
+    "Clipboard \u2022 Read current text on demand; no history collection"
+  ],
+  [
+    42.97560155100018,
+    "Live updates \u2022 Create, rename and delete a file while searching"
+  ],
+  [
+    47.398727329000394,
+    "Web search \u2022 Explicit browser handoff result"
+  ],
+  [
+    49.6241762300001,
+    "About \u2022 The ab action shows version and attribution"
+  ],
+  [
+    51.90168781000011,
+    "Shortcuts \u2022 Hide with Escape and reopen with Alt+Space"
+  ],
+  [
+    59.19757556200011,
+    "Measured here \u2022 56.3 MiB hidden RSS \u2022 0.00% settled idle CPU"
+  ],
+  [
+    61.197826720000194,
+    "Quit \u2022 The qt action stops the background process"
+  ]
+]

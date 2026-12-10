@@ -4,12 +4,13 @@ A native, local-first file and application search palette for Windows and Linux.
 Rust + Slint, with a SQLite trigram index. No browser runtime or background network
 service. This is a first working release, not complete macOS Spotlight parity.
 
-Version 0.2 adds a Spotlight-style floating interface: a compact search bar when
-empty, grouped results, blue selection, a detail preview and a small settings
-control. The panel is frameless, stays above normal windows and hides when an
-item launches. Drag the magnifier area to reposition it. Settings opens with
-Ctrl+, or the sliders icon. Rounded transparency depends on desktop compositing;
-the material and shadow use static painting, with no continuous backdrop blur.
+Version 0.3 follows the macOS 26 Tahoe design supplied in the reference article:
+a large search pill, four detached circular mode controls, translucent glass-style
+surfaces, soft selected rows, category chips and a single results list. Tab opens
+the optional detail preview. The panel is frameless, stays above normal windows
+and hides when an item launches. Drag the magnifier to reposition it. Settings
+opens with Ctrl+, or the sliders icon. Rounded transparency depends on desktop
+compositing; cached SVG surfaces and static shadows add no continuous blur pass.
 On Wayland, client window positioning is compositor-controlled; centering and
 dragging may be constrained by that compositor.
 
@@ -53,7 +54,8 @@ application locations. First indexing can take time on a large home directory.
 | Copy calculation result | Enter or Copy |
 | Reveal a file | Ctrl+O or Reveal |
 | Copy path / URL / answer | Ctrl+Shift+C or Copy |
-| All / apps / files / folders | Ctrl+1 / Ctrl+2 / Ctrl+3 / Ctrl+4, or filter buttons |
+| All / apps / files / folders / actions / clipboard | Ctrl+1 through Ctrl+6, or category chips |
+| Toggle detail preview | Tab or Preview |
 | Hide without stopping live updates | Esc, Hide, or close the window |
 | Stop the process | Sliders icon → Quit |
 | Choose search folder or rebuild index | Ctrl+, or sliders icon |
@@ -61,6 +63,17 @@ application locations. First indexing can take time on a large home directory.
 Examples: `budget`, `bgt` (subsequence matching), `(24 + 6) * 7`, `10 km to mi`,
 `32 f to c`, `? rust documentation`. A web-search result accompanies nonempty
 queries in All. It opens only when explicitly activated.
+
+The circular controls browse Applications, Files, Actions and Clipboard. Local
+actions have predefined short keys: `st` settings, `re` reindex, `sf` open the search
+folder, `ab` About, `hi` hide and `qt` quit. Exact keys also appear in All search.
+They are fixed local commands; custom key assignment and Apple App Intents are not
+implemented.
+
+Clipboard reads the current **text** clipboard only when selected or refreshed.
+The view caches at most 16,384 characters in memory and can preview/copy that text.
+There is no background clipboard polling, clipboard-history collection, image
+clipboard support or clipboard-content persistence in the search/usage database.
 
 Conversions support mm/cm/m/km/in/ft/mi; g/kg/lb/oz; c/f/k; s/min/h/day.
 Use four tokens such as `10 km to mi` or `2 h in min`. Currency rates are not included.
@@ -78,6 +91,7 @@ The search matches names, not document contents or full paths.
 - Ranking: exact name, prefix, substring, subsequence, with a bounded local usage bonus.
   Candidate limits mean fuzzy search does not guarantee every possible match.
 - Latest query replaces stale pending input; outdated responses are discarded.
+- Results cannot be activated while a newer query is still pending.
 - Bounded event queue, coalesced updates and reconciliation after overflow.
 - Watch only visible directories; no continuous disk polling or UI animation.
 - Startup reconciliation plus manual reindex recovers changes missed while stopped.

@@ -1,4 +1,36 @@
-# Release validation — 2026-12-09
+# Release validation — 2026-12-10
+
+## v0.3 Tahoe reference revision
+
+The supplied article's four images were inspected directly. The native interface
+now follows its pill-and-detached-circles launcher and soft glass-style results
+list. The material is a cached SVG surface with a static shadow, with no live blur
+pass or animation loop. The recording uses an original static gradient as the
+isolated desktop background; no Apple wallpaper or article image is bundled.
+
+Linux and Windows x86_64 release builds completed. Ten core tests, formatting and
+Clippy with warnings denied passed on Linux; Windows-target Clippy also passed.
+Windows and native Wayland appearance/integration remain runtime-unverified.
+
+The real Linux recording verified Applications/Files mode controls, app and file
+launch, selection, Tab preview, reveal, calculator copying through an independent
+clipboard reader, local actions, reindex/settings, explicit clipboard refresh/copy,
+live file updates, global hide/show, instance toggle and Quit. A read-only SQLite
+check confirmed the two clipboard test strings were absent from usage history.
+Only current text is read on demand; clipboard history and image clipboard support
+are not implemented. Browser navigation/network completion remains unexercised.
+
+Small-index demo measurements: **56.3 MiB hidden RSS**, **0 CPU ticks observed over
+5.004 seconds**, and **9.8 ms IPC show-to-visible**. This is about 2.6 MiB more RSS
+than the v0.2 sample. The original <50 MiB target remains unmet. The short idle
+sample is not a guarantee of zero CPU or battery use, and mapped-window visibility
+is not first-pixel latency. Raw checks, measurements and recording chapters are
+in measurements/v0.3/. The unchanged index-engine benchmark remains the v0.1
+baseline below; it was not rerun for this visual revision.
+
+The pending-query mutex is released before executing search/clipboard work, and
+activation is disabled while a newer query is pending. Native focus requests still
+depend on a functioning desktop window manager as described in the v0.2 notes.
 
 ## v0.2 Spotlight interface revision
 
