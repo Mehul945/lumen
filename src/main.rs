@@ -31,8 +31,35 @@ enum Work {
     Reindex,
     Preview(Hit, u64),
     Used(String),
+    RefreshClipboard,
 }
 type Pending = Arc<Mutex<Option<(String, String, u64)>>>;
+
+fn result_subtitle(hit: &Hit) -> String {
+    if !matches!(hit.kind.as_str(), "File" | "Folder") {
+        return hit.detail.clone();
+    }
+    let path = std::path::Path::new(&hit.path);
+    let location = path
+        .parent()
+        .and_then(|p| p.file_name())
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Computer".into());
+    let label = if hit.kind == "Folder" {
+        "Folder"
+    } else {
+        match path.extension().and_then(|s| s.to_str()).unwrap_or("") {
+            "md" => "Markdown document",
+            "txt" => "Text document",
+            "csv" => "Spreadsheet",
+            "pdf" => "PDF document",
+            "rs" => "Rust source",
+            "png" | "jpg" | "jpeg" => "Image",
+            _ => "File",
+        }
+    };
+    format!("{label} · {location}")
+}
 
 fn ui_status(weak: &slint::Weak<AppWindow>, text: String) {
     let _ = weak.upgrade_in_event_loop(move |ui| {
@@ -60,7 +87,7 @@ fn show_palette(ui: &AppWindow, center: bool) {
                 window.set_outer_position(
                     i_slint_backend_winit::winit::dpi::PhysicalPosition::new(
                         origin.x + (size.width as i32 - panel.width as i32) / 2,
-                        origin.y + (size.height as i32 / 5),
+                        origin.y + (size.height as i32 / 8),
                     ),
                 );
             }
@@ -168,10 +195,24 @@ fn start_worker(
         }
         let mut dirty = HashSet::new();
         let mut dirty_since = Instant::now();
+        let mut clipboard_cache: Option<Result<String, String>> = None;
         loop {
-            if let Some((query, filter, g)) = pending.lock().unwrap().take() {
+            let request = pending.lock().unwrap().take();
+            if let Some((query, filter, g)) = request {
                 let start = Instant::now();
-                let result = index.search(&query, &filter);
+                let result = if filter == "Action" {
+                    Ok(quick::local_actions(&query))
+                } else if filter == "Clipboard" {
+                    match clipboard_cache.get_or_insert_with(actions::read_clipboard) {
+                        Ok(text) => Ok(quick::clipboard_hits(text, &query)),
+                        Err(e) => {
+                            ui_status(&weak, e.clone());
+                            Ok(vec![])
+                        }
+                    }
+                } else {
+                    index.search(&query, &filter)
+                };
                 match result {
                     Ok(mut hits) => {
                         if filter == "All" {
@@ -179,6 +220,11 @@ fn start_worker(
                                 hits.insert(0, h);
                             }
                             if !query.trim().is_empty() {
+                                for action in quick::local_actions(&query).into_iter().filter(|h| {
+                                    quick::action_key(&h.path) == query.trim().to_lowercase()
+                                }) {
+                                    hits.insert(0, action);
+                                }
                                 hits.push(quick::web(&query));
                             }
                         }
@@ -211,7 +257,7 @@ fn start_worker(
                                     offset += if section.is_empty() { 44 } else { 66 };
                                     SearchItem {
                                         title: h.name.clone().into(),
-                                        subtitle: h.detail.clone().into(),
+                                        subtitle: result_subtitle(h).into(),
                                         kind: h.kind.clone().into(),
                                         glyph: match h.kind.as_str() {
                                             "App" => "◈",
@@ -223,11 +269,13 @@ fn start_worker(
                                         .into(),
                                         section: section.into(),
                                         offset: row_offset,
+                                        shortcut: quick::action_key(&h.path).into(),
                                     }
                                 })
                                 .collect::<Vec<_>>();
                             ui.set_results(ModelRc::new(VecModel::from(rows)));
                             ui.set_selected(0);
+                            ui.set_searching(false);
                             ui.set_timing(
                                 format!(
                                     "{} results • {elapsed:.1} ms • {total} indexed",
@@ -264,6 +312,10 @@ fn start_worker(
             };
             match msg {
                 Work::Wake => {}
+                Work::RefreshClipboard => {
+                    clipboard_cache = None;
+                    refresh(&pending, &generation, &weak);
+                }
                 Work::Paths(paths) => {
                     if dirty.is_empty() {
                         dirty_since = Instant::now();
@@ -419,7 +471,7 @@ thread_local! { static RESULTS: RefCell<Vec<Hit>> = const { RefCell::new(Vec::ne
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().any(|a| a == "--help") {
-        println!("Lumen 0.2.0\nNative local search. Alt+Space opens/hides.\n--toggle: toggle existing instance\n--root PATH: select indexed folder\nLUMEN_DATA_DIR: override settings/index directory");
+        println!("Lumen 0.3.0\nNative local search. Alt+Space opens/hides.\n--toggle: toggle existing instance\n--root PATH: select indexed folder\nLUMEN_DATA_DIR: override settings/index directory");
         return Ok(());
     }
     let listener = match TcpListener::bind("127.0.0.1:38471") {
@@ -483,6 +535,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         *p.lock().unwrap() = Some((q.to_string(), f.to_string(), id));
         let _ = t.try_send(Work::Wake);
         if let Some(ui) = weak.upgrade() {
+            ui.set_searching(true);
             ui.set_notification("".into());
             ui.set_preview_body("Loading preview…".into());
         }
@@ -498,10 +551,52 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let weak = ui.as_weak();
         let t = tx.clone();
         let callback = move |i: i32| {
+            if weak.upgrade().is_some_and(|ui| ui.get_searching()) {
+                return;
+            }
             let Some(h) = RESULTS.with(|r| r.borrow().get(i.max(0) as usize).cloned()) else {
                 return;
             };
-            if action == 1 && matches!(h.kind.as_str(), "Answer" | "Web") {
+            if action == 1 && matches!(h.kind.as_str(), "Answer" | "Web" | "Action" | "Clipboard") {
+                return;
+            }
+            if h.kind == "Action" && action == 0 {
+                if let Some(ui) = weak.upgrade() {
+                    match h.path.as_str() {
+                        "lumen:settings" => {
+                            ui.set_settings_open(true);
+                            ui.set_about_open(false);
+                            ui.invoke_focus_search();
+                        }
+                        "lumen:reindex" => {
+                            let _ = t.try_send(Work::Reindex);
+                            ui.set_notification("Refreshing local index…".into());
+                        }
+                        "lumen:folder" => {
+                            let mut folder = h.clone();
+                            folder.path = ui.get_root_path().to_string();
+                            folder.kind = "Folder".into();
+                            match actions::open(&folder, false) {
+                                Ok(()) => {
+                                    let _ = ui.hide();
+                                }
+                                Err(e) => ui.set_notification(e.into()),
+                            }
+                        }
+                        "lumen:about" => {
+                            ui.set_about_open(true);
+                            ui.set_settings_open(false);
+                            ui.invoke_focus_search();
+                        }
+                        "lumen:hide" => {
+                            let _ = ui.hide();
+                        }
+                        "lumen:quit" => {
+                            let _ = slint::quit_event_loop();
+                        }
+                        _ => ui.set_notification("Unknown local action".into()),
+                    }
+                }
                 return;
             }
             let result = if action == 2 {
@@ -512,17 +607,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if let Some(ui) = weak.upgrade() {
                 match result {
                     Ok(()) => {
-                        let message = if action == 2 || h.kind == "Answer" {
-                            "Copied to clipboard"
-                        } else {
-                            "Opened with default application"
-                        };
+                        let message =
+                            if action == 2 || matches!(h.kind.as_str(), "Answer" | "Clipboard") {
+                                "Copied to clipboard"
+                            } else {
+                                "Opened with default application"
+                            };
                         ui.set_status(message.into());
                         ui.set_notification(message.into());
-                        if action < 2 && h.kind != "Answer" {
+                        if action < 2 && !matches!(h.kind.as_str(), "Answer" | "Clipboard") {
                             let _ = ui.hide();
                         }
-                        if action == 0 {
+                        if action == 0 && matches!(h.kind.as_str(), "App" | "File" | "Folder") {
                             let _ = t.try_send(Work::Used(h.path));
                         }
                     }
@@ -546,6 +642,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let t = tx.clone();
     ui.on_reindex(move || {
         let _ = t.try_send(Work::Reindex);
+    });
+    let t = tx.clone();
+    ui.on_refresh_clipboard(move || {
+        let _ = t.try_send(Work::RefreshClipboard);
     });
     let weak = ui.as_weak();
     ui.on_dismiss(move || {

@@ -89,3 +89,94 @@ pub fn web(query: &str) -> Hit {
         score: -1000,
     }
 }
+
+pub fn local_actions(query: &str) -> Vec<Hit> {
+    let q = query.trim().to_lowercase();
+    let mut hits: Vec<_> = [
+        (
+            "settings",
+            "Search settings",
+            "Preferences · Choose your search folder",
+            "st",
+        ),
+        (
+            "reindex",
+            "Reindex files",
+            "Index · Refresh files and applications",
+            "re",
+        ),
+        (
+            "folder",
+            "Open search folder",
+            "Files · Open the indexed folder",
+            "sf",
+        ),
+        (
+            "about",
+            "About Lumen",
+            "Information · Version and attribution",
+            "ab",
+        ),
+        (
+            "hide",
+            "Hide Lumen",
+            "Window · Keep running in the background",
+            "hi",
+        ),
+        (
+            "quit",
+            "Quit Lumen",
+            "Application · Stop the background process",
+            "qt",
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, name, detail, key)| {
+        q.is_empty()
+            || *key == q
+            || name.to_lowercase().contains(&q)
+            || detail.to_lowercase().contains(&q)
+    })
+    .map(|(id, name, detail, _)| Hit {
+        name: name.into(),
+        path: format!("lumen:{id}"),
+        kind: "Action".into(),
+        detail: detail.into(),
+        score: 1000,
+    })
+    .collect();
+    hits.sort_by_key(|h| action_key(&h.path) != q);
+    hits
+}
+
+pub fn action_key(path: &str) -> &'static str {
+    match path {
+        "lumen:settings" => "st",
+        "lumen:reindex" => "re",
+        "lumen:folder" => "sf",
+        "lumen:about" => "ab",
+        "lumen:hide" => "hi",
+        "lumen:quit" => "qt",
+        _ => "",
+    }
+}
+
+pub fn clipboard_hits(text: &str, query: &str) -> Vec<Hit> {
+    if text.is_empty() || !text.to_lowercase().contains(&query.trim().to_lowercase()) {
+        return vec![];
+    }
+    let name = text
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or("Clipboard text")
+        .chars()
+        .take(100)
+        .collect();
+    vec![Hit {
+        name,
+        path: text.into(),
+        kind: "Clipboard".into(),
+        detail: format!("Current text clipboard\n\n{text}"),
+        score: 1000,
+    }]
+}

@@ -6,6 +6,29 @@ use lumen::{
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+#[test]
+fn local_action_keys_are_explicit_and_exact_matches_rank_first() {
+    let hits = quick::local_actions("re");
+    assert_eq!(hits[0].path, "lumen:reindex");
+    assert_eq!(quick::local_actions("st")[0].path, "lumen:settings");
+    assert_eq!(quick::action_key("lumen:unknown"), "");
+    assert!(quick::local_actions("unrecognized command").is_empty());
+    assert!(quick::local_actions("")
+        .iter()
+        .all(|h| h.kind == "Action" && h.path.starts_with("lumen:")));
+}
+
+#[test]
+fn current_clipboard_view_filters_text_without_creating_history() {
+    assert!(quick::clipboard_hits("", "").is_empty());
+    assert!(quick::clipboard_hits("A local note", "missing").is_empty());
+    let hits = quick::clipboard_hits("A local note\nSecond line", "LOCAL");
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].name, "A local note");
+    assert_eq!(hits[0].path, "A local note\nSecond line");
+    assert_eq!(hits[0].kind, "Clipboard");
+}
+
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {

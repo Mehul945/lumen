@@ -2,7 +2,7 @@ use crate::engine::Hit;
 use std::{fs::File, io::Read, path::Path, process::Command};
 
 pub fn open(hit: &Hit, reveal: bool) -> Result<(), String> {
-    if hit.kind == "Answer" {
+    if matches!(hit.kind.as_str(), "Answer" | "Clipboard") {
         return copy(&hit.path);
     }
     #[cfg(windows)]
@@ -57,8 +57,15 @@ pub fn copy(text: &str) -> Result<(), String> {
         .map_err(|e| format!("Clipboard unavailable: {e}"))
 }
 
+pub fn read_clipboard() -> Result<String, String> {
+    let text = arboard::Clipboard::new()
+        .and_then(|mut c| c.get_text())
+        .map_err(|e| format!("Clipboard text unavailable: {e}"))?;
+    Ok(text.chars().take(16_384).collect())
+}
+
 pub fn preview(hit: &Hit) -> String {
-    if matches!(hit.kind.as_str(), "Answer" | "Web") {
+    if matches!(hit.kind.as_str(), "Answer" | "Web" | "Action" | "Clipboard") {
         return hit.detail.clone();
     }
     if hit.kind == "App" {
