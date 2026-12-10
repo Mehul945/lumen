@@ -169,7 +169,15 @@ fn ui_status(weak: &slint::Weak<AppWindow>, text: String) {
 }
 
 fn show_palette(ui: &AppWindow, center: bool) {
+    // Reopen into one consistent launcher state, including after a focus dismissal.
+    ui.set_query("".into());
+    ui.set_filter("All".into());
+    ui.set_settings_open(false);
+    ui.set_about_open(false);
+    ui.set_detail_open(false);
+    ui.invoke_search("".into(), "All".into());
     let _ = ui.show();
+    ui.window().request_redraw();
     ui.window().with_winit_window(|window| {
         if center {
             if let Some(monitor) = window
@@ -190,6 +198,31 @@ fn show_palette(ui: &AppWindow, center: bool) {
         window.focus_window();
     });
     ui.invoke_focus_search();
+}
+
+fn install_dismissal_handler(ui: &AppWindow) {
+    // Native events catch Escape even when a settings input or button owns focus.
+    // Focus loss is the desktop's outside-click signal; no global mouse polling.
+    let weak = ui.as_weak();
+    ui.window().on_winit_window_event(move |_, event| {
+        use i_slint_backend_winit::{
+            winit::{event::{ElementState, WindowEvent}, keyboard::{Key, NamedKey}},
+            WinitWindowEventResult,
+        };
+        let escape = matches!(event, WindowEvent::KeyboardInput { event, .. }
+            if event.state == ElementState::Pressed && event.logical_key == Key::Named(NamedKey::Escape));
+        let lost_focus = matches!(event, WindowEvent::Focused(false));
+        if escape || lost_focus {
+            let weak = weak.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() {
+                    let still_unfocused = ui.window().with_winit_window(|w| !w.has_focus()).unwrap_or(true);
+                    if escape || still_unfocused { ui.invoke_dismiss(); }
+                }
+            });
+        }
+        if escape { WinitWindowEventResult::PreventDefault } else { WinitWindowEventResult::Propagate }
+    });
 }
 
 fn watch_tree(
@@ -583,7 +616,7 @@ thread_local! { static RESULTS: RefCell<Vec<Hit>> = const { RefCell::new(Vec::ne
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().any(|a| a == "--help") {
-        println!("Lumen 0.3.1\nNative local search. Alt+Space opens/hides.\n--toggle: toggle existing instance\n--root PATH: select indexed folder\nLUMEN_DATA_DIR: override settings/index directory");
+        println!("Lumen 0.3.2\nNative local search. Alt+Space opens/hides.\n--toggle: toggle existing instance\n--root PATH: select indexed folder\nLUMEN_DATA_DIR: override settings/index directory");
         return Ok(());
     }
     let listener = match TcpListener::bind("127.0.0.1:38471") {
@@ -618,6 +651,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(windows)]
     ui.set_ui_font("Segoe UI".into());
     ui.set_root_path(config.root.to_string_lossy().into_owned().into());
+    install_dismissal_handler(&ui);
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         for mut stream in listener.incoming().flatten() {

@@ -1638,8 +1638,6 @@ dependencies = [
 [[package]]
 name = "i-slint-backend-winit"
 version = "1.9.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4820ff87c95cea7a857f51e13b3491f0022a2a84c124b55e391212f1126bbe95"
 dependencies = [
  "ashpd",
  "bytemuck",
@@ -2340,7 +2338,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lumen"
-version = "0.3.1"
+version = "0.3.2"
 dependencies = [
  "arboard",
  "dunce",
