@@ -257,10 +257,25 @@ impl Index {
                     }
                 }
             }
+            if kind.is_empty() || kind == "App" {
+                let mut stmt=self.conn.prepare("SELECT e.name,e.path,e.kind,coalesce(u.count,0) FROM entries e LEFT JOIN usage u ON u.path=e.path WHERE e.kind='App' LIMIT 4096")?;
+                for row in stmt.query_map([], row_hit)? {
+                    let h = row?;
+                    if app_matches(&h.name, &q) && !hits.iter().any(|x| x.path == h.path) {
+                        hits.push(h);
+                    }
+                }
+            }
             for hit in &mut hits {
                 hit.score += rank(&hit.name, &q);
+                if hit.kind == "App" {
+                    hit.score += 10_000;
+                }
             }
             hits.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.name.cmp(&b.name)));
+        }
+        if q.is_empty() && kind.is_empty() {
+            hits.sort_by_key(|h| h.kind != "App");
         }
         hits.truncate(40);
         Ok(hits)
@@ -331,6 +346,12 @@ pub fn applications() -> Vec<(String, PathBuf)> {
             roots.push(PathBuf::from(p).join("applications"));
         }
     }
+    #[cfg(windows)]
+    let mut apps = crate::windows_shell::applications().unwrap_or_default();
+    #[cfg(windows)]
+    let catalog_names: std::collections::HashSet<String> =
+        apps.iter().map(|(n, _)| n.to_lowercase()).collect();
+    #[cfg(not(windows))]
     let mut apps = Vec::new();
     #[cfg(not(windows))]
     let mut known = std::collections::HashSet::new();
@@ -343,9 +364,23 @@ pub fn applications() -> Vec<(String, PathBuf)> {
             if !e.file_type().is_file() {
                 continue;
             }
-            let ext = e.path().extension().and_then(|s| s.to_str()).unwrap_or("");
+            let ext = e
+                .path()
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
             #[cfg(windows)]
-            if matches!(ext, "lnk" | "exe" | "url") {
+            if matches!(ext.as_str(), "lnk" | "exe" | "url") {
+                if catalog_names.contains(
+                    &e.path()
+                        .file_stem()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .to_lowercase(),
+                ) {
+                    continue;
+                }
                 apps.push((
                     e.path()
                         .file_stem()
@@ -390,4 +425,27 @@ pub fn applications() -> Vec<(String, PathBuf)> {
         }
     }
     apps
+}
+
+/// Brand aliases and separate words apply to apps only; filenames retain literal
+/// SQL escaping and the bounded trigram search path.
+fn app_terms(value: &str) -> Vec<String> {
+    let lower = value.to_lowercase();
+    let mut terms: Vec<String> = lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if terms.len() > 1 && matches!(terms[0].as_str(), "microsoft" | "ms") {
+        terms.remove(0);
+    }
+    if terms.len() == 1 && terms[0] == "msteams" {
+        terms[0] = "teams".into();
+    }
+    terms
+}
+pub fn app_matches(name: &str, query: &str) -> bool {
+    let name = app_terms(name);
+    let query = app_terms(query);
+    !query.is_empty() && query.iter().all(|q| name.iter().any(|n| n.starts_with(q)))
 }

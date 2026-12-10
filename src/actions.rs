@@ -2,21 +2,37 @@ use crate::engine::Hit;
 use std::{fs::File, io::Read, path::Path, process::Command};
 
 pub fn open(hit: &Hit, reveal: bool) -> Result<(), String> {
+    open_monitored(hit, reveal, |_| {})
+}
+
+pub fn open_monitored(
+    hit: &Hit,
+    reveal: bool,
+    on_error: impl FnOnce(String) + Send + 'static,
+) -> Result<(), String> {
     if matches!(hit.kind.as_str(), "Answer" | "Clipboard") {
         return copy(&hit.path);
     }
     #[cfg(windows)]
-    let mut cmd = {
-        let mut c = Command::new("explorer.exe");
-        if reveal {
-            c.arg(format!("/select,{}", hit.path));
-        } else {
-            c.arg(&hit.path);
+    {
+        let _ = on_error;
+        if !reveal {
+            return crate::windows_shell::open(&hit.path);
         }
-        c
-    };
+        if hit.path.starts_with(crate::windows_shell::ITEM_PREFIX) {
+            return crate::windows_shell::open("shell:AppsFolder");
+        }
+        let mut child = Command::new("explorer.exe")
+            .arg(format!("/select,{}", hit.path))
+            .spawn()
+            .map_err(|e| format!("Could not reveal: {e}"))?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        Ok(())
+    }
     #[cfg(not(windows))]
-    let mut cmd = {
+    {
         let path = Path::new(&hit.path);
         let mut c = Command::new(if hit.kind == "App" && !reveal {
             "gio"
@@ -30,14 +46,18 @@ pub fn open(hit: &Hit, reveal: bool) -> Result<(), String> {
         } else {
             c.arg(&hit.path);
         }
-        c
-    };
-    // Reap children on a waiting thread so repeated launches do not create zombies.
-    let mut child = cmd.spawn().map_err(|e| format!("Could not open: {e}"))?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
-    Ok(())
+        let mut cmd = c;
+        // Reap children on a waiting thread so repeated launches do not create zombies.
+        let mut child = cmd.spawn().map_err(|e| format!("Could not open: {e}"))?;
+        std::thread::spawn(move || {
+            match child.wait() {
+            Ok(status) if !status.success()=>on_error(format!("The desktop launcher failed ({status}). Check your default browser or application association.")),
+            Err(e)=>on_error(format!("Cannot check desktop launcher: {e}")),
+            _=>{}
+        }
+        });
+        Ok(())
+    }
 }
 
 pub fn copy(text: &str) -> Result<(), String> {

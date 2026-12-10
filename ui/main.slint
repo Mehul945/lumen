@@ -189,7 +189,7 @@ export component AppWindow inherits Window {
                                     x: parent.width - 62px; y: 23px; width: 40px; height: 28px; border-radius: 9px; background: #ffffff55;
                                     Text { text: item.shortcut != "" ? item.shortcut : "↵"; color: #6c8891; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                                 }
-                                row := TouchArea { enabled: !root.searching; clicked => { root.selected = i; root.choose(i); input.focus(); } double-clicked => { root.activate(i); } }
+                                row := TouchArea { enabled: !root.searching; clicked => { root.selected = i; root.choose(i); input.focus(); root.activate(i); } }
                             }
                             if root.results.length == 0: Text {
                                 text: root.filter == "Clipboard" ? "No matching text on the current clipboard.\nCopy some text, then choose Refresh." : "No results\nTry another name or category.";
@@ -232,7 +232,7 @@ export component AppWindow inherits Window {
                 }
             }
             if root.about-open: Rectangle {
-                VerticalLayout { padding: 32px; spacing: 18px; Text { text: "Lumen 0.3.2"; font-size: 26px; font-weight: 600; color: #253035; horizontal-alignment: center; } Text { text: "Local file and app search.\nOriginal source licensed under MIT."; color: #819298; horizontal-alignment: center; } AboutSlint { } QuietButton { label: "Done"; clicked => { root.about-open = false; input.focus(); } } }
+                VerticalLayout { padding: 32px; spacing: 18px; Text { text: "Lumen 0.3.3"; font-size: 26px; font-weight: 600; color: #253035; horizontal-alignment: center; } Text { text: "Local file and app search.\nOriginal source licensed under MIT."; color: #819298; horizontal-alignment: center; } AboutSlint { } QuietButton { label: "Done"; clicked => { root.about-open = false; input.focus(); } } }
             }
             if root.expanded: Rectangle {
                 height: 32px;

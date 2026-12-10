@@ -352,7 +352,11 @@ fn start_worker(
                                 for action in quick::local_actions(&query).into_iter().filter(|h| {
                                     quick::action_key(&h.path) == query.trim().to_lowercase()
                                 }) {
-                                    hits.insert(0, action);
+                                    if hits.iter().any(|h| h.kind == "App") {
+                                        hits.push(action);
+                                    } else {
+                                        hits.insert(0, action);
+                                    }
                                 }
                                 hits.push(quick::web(&query));
                             }
@@ -615,8 +619,29 @@ fn flush(
 thread_local! { static RESULTS: RefCell<Vec<Hit>> = const { RefCell::new(Vec::new()) }; }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let command_args: Vec<String> = std::env::args().collect();
+    if let Some(position) = command_args.iter().position(|a| a == "--diagnose-apps") {
+        let output = command_args
+            .get(position + 1)
+            .ok_or("--diagnose-apps requires a report filename")?;
+        let apps = lumen::engine::applications();
+        let mut cache = IconCache::default();
+        let loaded = apps
+            .iter()
+            .take(24)
+            .filter(|(_, p)| cache.load(p).is_some())
+            .count();
+        let teams: Vec<_> = apps
+            .iter()
+            .filter(|(n, _)| lumen::engine::app_matches(n, "teams"))
+            .map(|(n, p)| serde_json::json!({"name":n,"icon_loaded":cache.load(p).is_some()}))
+            .collect();
+        let report = serde_json::json!({"version":env!("CARGO_PKG_VERSION"),"discovered_apps":apps.len(),"icons_tested":apps.len().min(24),"icons_loaded":loaded,"teams":teams});
+        std::fs::write(output, serde_json::to_vec_pretty(&report)?)?;
+        return Ok(());
+    }
     if std::env::args().any(|a| a == "--help") {
-        println!("Lumen 0.3.2\nNative local search. Alt+Space opens/hides.\n--toggle: toggle existing instance\n--root PATH: select indexed folder\nLUMEN_DATA_DIR: override settings/index directory");
+        println!("Lumen 0.3.3\nNative local search. Alt+Space opens/hides.\n--toggle: toggle existing instance\n--root PATH: select indexed folder\n--diagnose-apps FILE: write app/icon diagnostic counts without launching apps\nLUMEN_DATA_DIR: override settings/index directory");
         return Ok(());
     }
     let listener = match TcpListener::bind("127.0.0.1:38471") {
@@ -694,7 +719,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(h)=RESULTS.with(|r|r.borrow().get(i.max(0) as usize).cloned()){let _=t.try_send(Work::Preview(h,g.load(Ordering::Relaxed)));}
         else if let Some(ui)=weak.upgrade(){ui.set_preview_title("No matching items".into());ui.set_preview_path("".into());ui.set_preview_body("Try fewer letters, another filter, or choose a folder in Settings.\n\nExamples:\n  budget\n  24 * 7\n  10 km to mi\n  ? rust documentation".into());}
     });
+    let (launch_tx, launch_rx) = mpsc::sync_channel::<(Hit, bool)>(1);
+    let weak = ui.as_weak();
+    let used = tx.clone();
+    std::thread::Builder::new()
+        .name("lumen-launch".into())
+        .spawn(move || {
+            for (hit, reveal) in launch_rx {
+                let weak_error = weak.clone();
+                let report = move |message: String| {
+                    let _ = weak_error.upgrade_in_event_loop(move |ui| {
+                        ui.set_notification(message.clone().into());
+                        ui.set_status(message.into());
+                        let _ = ui.show();
+                        ui.window().with_winit_window(|w| w.focus_window());
+                        ui.invoke_focus_search();
+                    });
+                };
+                match actions::open_monitored(&hit, reveal, report) {
+                    Ok(()) => {
+                        if !reveal && matches!(hit.kind.as_str(), "App" | "File" | "Folder") {
+                            let _ = used.try_send(Work::Used(hit.path));
+                        }
+                    }
+                    Err(message) => {
+                        let _ = weak.upgrade_in_event_loop(move |ui| {
+                            ui.set_notification(message.clone().into());
+                            ui.set_status(message.into());
+                            let _ = ui.show();
+                            ui.window().with_winit_window(|w| w.focus_window());
+                            ui.invoke_focus_search();
+                        });
+                    }
+                }
+            }
+        })
+        .expect("start application launch worker");
     for action in 0..3 {
+        let launcher = launch_tx.clone();
         let weak = ui.as_weak();
         let t = tx.clone();
         let callback = move |i: i32| {
@@ -742,6 +804,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             let _ = slint::quit_event_loop();
                         }
                         _ => ui.set_notification("Unknown local action".into()),
+                    }
+                }
+                return;
+            }
+            if action < 2 && !matches!(h.kind.as_str(), "Answer" | "Clipboard") {
+                match launcher.try_send((h, action == 1)) {
+                    Ok(()) => {
+                        if let Some(ui) = weak.upgrade() {
+                            let _ = ui.hide();
+                        }
+                    }
+                    Err(_) => {
+                        if let Some(ui) = weak.upgrade() {
+                            ui.set_notification(
+                                "Another launch is pending; try again shortly.".into(),
+                            );
+                        }
                     }
                 }
                 return;

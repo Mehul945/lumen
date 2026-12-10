@@ -30,6 +30,59 @@ fn current_clipboard_view_filters_text_without_creating_history() {
 }
 
 struct Fixture(PathBuf);
+
+#[test]
+fn registered_apps_are_prioritized_and_brand_aliases_survive_file_crowding() {
+    let folder = Fixture::new();
+    let db = folder.0.join("apps.db");
+    let index = Index::open(&db).unwrap();
+    let mut connection = rusqlite::Connection::open(&db).unwrap();
+    let transaction = connection.transaction().unwrap();
+    for i in 0..700 {
+        transaction
+            .execute(
+                "INSERT INTO entries(path,name,kind) VALUES(?1,?2,'File')",
+                rusqlite::params![format!("file:{i}"), format!("Teams report {i:04}.txt")],
+            )
+            .unwrap();
+    }
+    transaction
+        .execute(
+            "INSERT INTO entries(path,name,kind) VALUES('shellitem:teams','Microsoft Teams','App')",
+            [],
+        )
+        .unwrap();
+    transaction.execute("INSERT INTO entries(path,name,kind) VALUES('shellitem:teams-personal','Teams (personal)','App')",[]).unwrap();
+    transaction
+        .execute("INSERT INTO usage(path,count) VALUES('file:0',10000)", [])
+        .unwrap();
+    transaction.commit().unwrap();
+    for query in ["teams", "ms teams", "microsoft teams", "msteams", "TEAMS"] {
+        let results = index.search(query, "All").unwrap();
+        assert_eq!(results[0].kind, "App", "{query}");
+        assert!(
+            results.iter().any(|h| h.path == "shellitem:teams"),
+            "{query}"
+        );
+    }
+    assert_eq!(index.search("", "All").unwrap()[0].kind, "App");
+    assert!(lumen::engine::app_matches(
+        "Visual Studio Code",
+        "visual code"
+    ));
+    assert!(!lumen::engine::app_matches("Password Manager", "ms word"));
+    assert!(index.search("ms teams", "File").unwrap().is_empty());
+}
+
+#[test]
+fn web_queries_preserve_unicode_and_encode_shell_characters() {
+    let hit = quick::web("? café & rust #1");
+    assert_eq!(hit.kind, "Web");
+    assert_eq!(
+        hit.path,
+        "https://duckduckgo.com/?q=caf%C3%A9%20%26%20rust%20%231"
+    );
+}
 impl Fixture {
     fn new() -> Self {
         static ID: AtomicUsize = AtomicUsize::new(0);

@@ -107,7 +107,7 @@ try:
     x('type', 'Budget'); time.sleep(.5)
     snapshot('results.png')
     # Clicking within the launcher must keep it open.
-    x('mousemove', 420, 291); x('click', 1); time.sleep(.1)
+    x('mousemove', 900, 150); x('click', 1); time.sleep(.1)
     assert visible()
     x('mousemove', 807, 664); x('click', 1); time.sleep(.3)
     snapshot('preview.png')

@@ -271,6 +271,9 @@ mod windows {
     };
 
     pub fn load(path: &Path) -> Option<IconPixels> {
+        if let Some(icon) = crate::windows_shell::icon(&path.to_string_lossy()) {
+            return Some(icon);
+        }
         let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
         // SAFETY: All Win32 handles stay on this worker and are released below.
         unsafe {
@@ -367,6 +370,68 @@ mod windows {
         DeleteDC(dc);
         result
     }
+}
+
+#[cfg(windows)]
+pub(crate) unsafe fn windows_bitmap(bitmap: *mut std::ffi::c_void) -> Option<IconPixels> {
+    use windows_sys::Win32::Graphics::Gdi::*;
+    let mut object: BITMAP = std::mem::zeroed();
+    if GetObjectW(
+        bitmap,
+        std::mem::size_of::<BITMAP>() as i32,
+        (&mut object as *mut BITMAP).cast(),
+    ) == 0
+    {
+        return None;
+    }
+    let (w, h) = (
+        u32::try_from(object.bmWidth).ok()?,
+        u32::try_from(object.bmHeight).ok()?,
+    );
+    if w == 0 || h == 0 || w > ICON_SIZE || h > ICON_SIZE {
+        return None;
+    }
+    let dc = CreateCompatibleDC(std::ptr::null_mut());
+    if dc.is_null() {
+        return None;
+    }
+    let mut info: BITMAPINFO = std::mem::zeroed();
+    info.bmiHeader.biSize = std::mem::size_of::<BITMAPINFOHEADER>() as u32;
+    info.bmiHeader.biWidth = w as i32;
+    info.bmiHeader.biHeight = -(h as i32);
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    let mut bgra = vec![0u8; (w * h * 4) as usize];
+    let lines = GetDIBits(
+        dc,
+        bitmap,
+        0,
+        h,
+        bgra.as_mut_ptr().cast(),
+        &mut info,
+        DIB_RGB_COLORS,
+    );
+    DeleteDC(dc);
+    if lines != h as i32 {
+        return None;
+    }
+    let opaque = bgra.as_chunks::<4>().0.iter().all(|p| p[3] == 0);
+    let mut rgba = vec![0u8; (ICON_SIZE * ICON_SIZE * 4) as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let src = ((y * w + x) * 4) as usize;
+            let dst =
+                (((y + (ICON_SIZE - h) / 2) * ICON_SIZE + x + (ICON_SIZE - w) / 2) * 4) as usize;
+            rgba[dst..dst + 4].copy_from_slice(&[
+                bgra[src + 2],
+                bgra[src + 1],
+                bgra[src],
+                if opaque { 255 } else { bgra[src + 3] },
+            ]);
+        }
+    }
+    Some(IconPixels { rgba })
 }
 
 #[cfg(test)]
