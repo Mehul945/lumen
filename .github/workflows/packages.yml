@@ -1,0 +1,92 @@
+name: Windows MSIX and Ubuntu package
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y libx11-dev libxi-dev libxtst-dev libxkbcommon-dev libfontconfig1-dev dpkg-dev desktop-file-utils xvfb openbox xdotool xcompmgr ffmpeg python3-tk fonts-dejavu-core
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+      - run: python -m unittest discover -s tests -p 'test_packaging.py'
+      - run: desktop-file-validate packaging/lumen.desktop
+      - name: Check native dismissal and resize behavior
+        run: |
+          xvfb-run -a -s '-screen 0 1180x780x24' sh -c '
+            openbox --sm-disable --config-file scripts/openbox-test.xml >/tmp/lumen-wm.log 2>&1 &
+            xcompmgr -n >/tmp/lumen-compositor.log 2>&1 &
+            sleep 1
+            /usr/bin/python3 scripts/check_dismissal.py --binary target/release/lumen --output artifacts/dismissal
+          '
+      - run: python scripts/package-deb.py
+      - name: Validate and install the package
+        run: |
+          dpkg-deb --info dist/*.deb
+          dpkg-deb --contents dist/*.deb
+          sudo apt-get install -y ./dist/*.deb
+          /usr/bin/lumen --help
+          cd dist
+          sha256sum *.deb > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumen-ubuntu-24.04-amd64
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-latest
+    env:
+      # Embed the MSVC runtime, avoiding a separate VCLibs runtime dependency.
+      RUSTFLAGS: '-C target-feature=+crt-static'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+      - run: python -m unittest discover -s tests -p test_packaging.py
+      - name: Build MSIX, with signing when configured
+        shell: pwsh
+        env:
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER }}
+          MSIX_IDENTITY: ${{ vars.MSIX_IDENTITY }}
+          MSIX_CERTIFICATE_BASE64: ${{ secrets.MSIX_CERTIFICATE_BASE64 }}
+          MSIX_CERTIFICATE_PASSWORD: ${{ secrets.MSIX_CERTIFICATE_PASSWORD }}
+        run: |
+          $params = @{}
+          if ($env:MSIX_PUBLISHER) { $params.Publisher = $env:MSIX_PUBLISHER }
+          if ($env:MSIX_IDENTITY) { $params.Identity = $env:MSIX_IDENTITY }
+          $certificate = Join-Path $env:RUNNER_TEMP "lumen-signing.pfx"
+          try {
+            if ($env:MSIX_CERTIFICATE_BASE64) {
+              [IO.File]::WriteAllBytes($certificate, [Convert]::FromBase64String($env:MSIX_CERTIFICATE_BASE64))
+              $params.CertificatePath = $certificate
+              $params.CertificatePassword = $env:MSIX_CERTIFICATE_PASSWORD
+            }
+            ./scripts/package-msix.ps1 @params
+          } finally {
+            if (Test-Path $certificate) { Remove-Item -Force $certificate }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumen-windows-x64-msix
+          path: dist/*
+          if-no-files-found: error

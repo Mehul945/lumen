@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Lumen
+Comment=Search local files and applications
+Exec=lumen --toggle
+Icon=lumen
+Terminal=false
+Categories=Utility;
+StartupNotify=false
