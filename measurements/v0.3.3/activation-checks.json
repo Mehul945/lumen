@@ -1,0 +1,6 @@
+[
+  "One click opens the matching app before a similarly named file",
+  "Enter opens the same app through the same launch worker",
+  "Desktop test handler received the correct encoded URL; actual browser navigation not tested",
+  "Failed desktop launcher restores the launcher with an error"
+]

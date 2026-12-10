@@ -1,0 +1,4 @@
+libgcc_s 1 libgcc-s1 (>= 4.2)
+libc 6 libc6 (>= 2.39)
+libm 6 libc6 (>= 2.39)
+ld-linux-x86-64 2 libc6 (>= 2.39)

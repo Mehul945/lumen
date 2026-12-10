@@ -61,10 +61,15 @@ cargo build --locked --release
 ./scripts/package-msix.ps1
 # With your signing certificate (publisher must match its subject):
 ./scripts/package-msix.ps1 -Publisher 'CN=YourPublisher' -CertificatePath ./signing.pfx -CertificatePassword $env:PFX_PASSWORD
-Add-AppxPackage ./dist/lumen-0.3.2-x64.msix
+Add-AppxPackage ./dist/lumen-0.3.3-x64.msix
 ```
 
 Python staging and manifest/asset tests run on both platforms. MakeAppx and actual
 MSIX installation require Windows; a Linux staging test does not validate Windows
 deployment. This development environment cannot run GitHub-hosted jobs without a
 linked destination repository. The workflow is included for your repository.
+
+
+The Windows `cargo test` run also enumerates its actual registered app catalog and
+checks icon extraction from a sample, without launching an app. That test is
+Windows-only; successful cross-compilation on Linux cannot substitute for it.

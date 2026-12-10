@@ -214,3 +214,54 @@ X11/Wayland/font dependencies, fonts, theme and xdg-utils. The GitHub Ubuntu job
 uses its normal dpkg database instead, builds on Ubuntu 24.04, then installs and
 checks the package. Local package content/extraction tests are separate from an
 actual Ubuntu installation, which has not run in this environment.
+
+
+## Version 0.3.3 registered apps, icons, ranking and activation
+
+- 15 Linux Rust tests and 3 Python package tests passed; formatting, native and
+  Windows-target Clippy passed; optimized Linux and Windows GNU builds passed.
+- Added an app-only candidate pass/ranking regression with 700 similarly named
+  files, MS/Microsoft/Teams aliases and usage history. Added UTF-8 and reserved
+  character web URL encoding coverage. Existing file-search tests remain passing.
+- The native Windows-only test enumerates AppsFolder and checks icon extraction
+  from up to 24 actual registered apps when CI runs on Windows. It is compiled by
+  the cross-target checks here, but **has not executed on Windows here**. Neither
+  Teams availability nor Windows icons/browser activation has been runtime-proven.
+- Optimized Linux UI checks passed: the 9 full desktop groups, 8 dismissal groups,
+  and 4 activation groups. One click opens Mousepad before a similarly named file;
+  Enter opens the same app. The launcher stays responsive during OS handoff.
+- Activation observations: mouse release to hidden launcher 17.78 ms and to visible
+  Mousepad 299.64 ms; Enter command to hidden launcher 28.20 ms and to visible
+  Mousepad 265.67 ms. This is one cold/warm pair under headless X11/Openbox, with
+  xdotool/process polling overhead; it is not a statistical latency comparison or
+  a Windows startup guarantee. Both inputs invoke the same callback/worker.
+- Verified the actual desktop URL dispatch delivered an encoded Unicode query to
+  a clearly labeled test receiver. This receiver is **not a web browser**. The
+  environment denies Chromium's required local singleton socket, so actual browser
+  startup and network navigation remain unverified. The recording labels this
+  boundary instead of showing a simulated successful web page.
+- Failure injection targets the direct xdg-open launcher, proving nonzero launcher
+  exit feedback remains visible. A desktop service can accept a handoff even if
+  its eventual browser process fails; such downstream failure is not inferred
+  from a successful OS dispatcher exit. Query/presentation guards prevent obsolete
+  failures or blur callbacks from taking over a newer search.
+- `--diagnose-apps FILE` writes counts and Teams/icon status without launching apps
+  or toggling the running window. A Linux sample discovered 53 apps, with 22/24
+  sampled icons loadable. The report is not a Windows result.
+
+A fresh warm-cache benchmark indexed 100,000 files plus 100 folders and 53 Linux
+apps in 5,216 ms, with no skipped paths. Across 50 queries per term, p95 ranged from
+0.507 to 11.959 ms. The index occupied 52,273,152 bytes. Full per-query results are
+in measurements/v0.3.3/benchmark-100k.txt. Files were freshly created before the
+index/queries; cold-cache disk behavior and Windows catalog performance are not
+measured by this run.
+
+The refreshed small-index desktop exercise measured 58.76 MiB hidden RSS, no CPU
+clock ticks over a 5.00-second hidden sample, and 27.00 ms IPC show-to-visible.
+These short observations are not battery-life guarantees. The original below-50-
+MiB RSS goal remains unmet. Icon pixels remain capped at 2 MiB (128 entries), and
+launch queuing is capped at one pending operation with a sleeping worker.
+
+The .deb uses the same conservative local shlibs override and ELF/libc validation
+as v0.3.2; the GitHub Ubuntu job uses normal dpkg metadata. No GitHub-hosted run,
+Ubuntu package installation or MSIX installation has been performed here.

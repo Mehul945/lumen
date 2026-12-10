@@ -1,0 +1,10 @@
+[
+  "Initial centered compact launcher; Escape dismisses it",
+  "Eight expand/collapse cycles preserve native geometry",
+  "Internal clicks keep it open; Escape from preview dismisses it",
+  "Escape dismisses settings while its folder input owns focus",
+  "Escape dismisses About",
+  "Actual outside click dismisses the compact launcher",
+  "Actual outside click dismisses the expanded launcher",
+  "Reopen after dismissal retains working search and app icons"
+]

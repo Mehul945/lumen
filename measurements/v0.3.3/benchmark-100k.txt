@@ -1,0 +1,14 @@
+    Blocking waiting for file lock on build directory
+   Compiling lumen v0.3.3 (/workspace/scratch/941e0f9f32b9/lumen)
+    Finished `release` profile [optimized] target(s) in 51.30s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running `lumen/target/release/examples/benchmark 100000`
+Dataset: 100000 files; 100153 indexed entries including folders/apps; 0 skipped; initial indexing 5216 ms
+"budget": median 1.359 ms; p95 2.567 ms; 40 results
+"report 000042": median 0.757 ms; p95 1.181 ms; 1 results
+"qbr": median 1.079 ms; p95 1.341 ms; 40 results
+"x": median 1.083 ms; p95 1.403 ms; 40 results
+"Project": median 0.339 ms; p95 0.507 ms; 40 results
+"no-such-document": median 9.030 ms; p95 11.959 ms; 0 results
+Index size: 52273152 bytes

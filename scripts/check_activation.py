@@ -28,9 +28,13 @@ if args.handoff_only:
 wrapper.chmod(0o755)
 (data/'applications/lumen-test-browser.desktop').write_text(f'[Desktop Entry]\nType=Application\nName=Lumen test browser\nExec={wrapper} %u\nIcon=web-browser\nMimeType=x-scheme-handler/http;x-scheme-handler/https;\n')
 (config/'mimeapps.list').write_text('[Default Applications]\nx-scheme-handler/http=lumen-test-browser.desktop\nx-scheme-handler/https=lumen-test-browser.desktop\ntext/plain=org.xfce.mousepad.desktop\n')
-env=dict(os.environ,LUMEN_DATA_DIR=str(out/'index'),XDG_CONFIG_HOME=str(config),XDG_DATA_HOME=str(data),BROWSER=str(wrapper))
+testbin=out/'bin';testbin.mkdir(exist_ok=True)
+launcher=testbin/'xdg-open';launcher.write_text('#!/bin/sh\nexec /usr/bin/xdg-open "$@"\n');launcher.chmod(0o755)
+env=dict(os.environ,PATH=str(testbin)+':'+os.environ['PATH'],LUMEN_DATA_DIR=str(out/'index'),XDG_CONFIG_HOME=str(config),XDG_DATA_HOME=str(data),BROWSER=str(wrapper))
 checks=[];metrics={}
 (out/'browser-url.txt').unlink(missing_ok=True)
+(out/'checks.json').unlink(missing_ok=True)
+(out/'metrics.json').unlink(missing_ok=True)
 
 def command(*cmd,check=True):
     return subprocess.run(cmd,env=env,text=True,capture_output=True,check=check,timeout=10).stdout.strip()
@@ -94,15 +98,17 @@ try:
         for wid in windows('chromium','--class'):
             x('windowactivate','--sync',wid);x('key','ctrl+shift+w')
     time.sleep(.5)
-    # A failing desktop handler must produce visible feedback, rather than vanish.
-    wrapper.write_text('#!/bin/sh\nexit 3\n');wrapper.chmod(0o755)
-    query('? intentional handoff failure');x('mousemove',400,290);x('click',1)
-    until(lambda:windows('^Lumen$'));snapshot('launch-error.png')
+    # Test the direct desktop launcher's nonzero status. A desktop service can
+    # accept a request while its eventual browser process fails independently.
+    launcher.write_text('#!/bin/sh\nexit 3\n');launcher.chmod(0o755)
+    query('? intentional handoff failure');snapshot('error-web-result.png');x('mousemove',400,290);x('click',1)
+    until(lambda:windows('^Lumen$'));time.sleep(.3);assert windows('^Lumen$');snapshot('launch-error.png')
     x('key','Escape');until(lambda:not windows('^Lumen$'))
-    checks.append('Failed desktop browser handler restores the launcher with an error')
+    checks.append('Failed desktop launcher restores the launcher with an error')
     (out/'checks.json').write_text(json.dumps(checks,indent=2));(out/'metrics.json').write_text(json.dumps(metrics,indent=2))
     print(json.dumps({'checks':checks,'metrics':metrics},indent=2))
 finally:
+    if not (out/'checks.json').exists():snapshot('failure.png')
     if recorder and recorder.poll() is None:recorder.send_signal(2);recorder.wait(timeout=10)
     for wid in windows('chromium','--class'):command('xdotool','windowkill',wid,check=False)
     if app.poll() is None:app.terminate();app.wait(timeout=5)

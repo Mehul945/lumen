@@ -4,7 +4,7 @@ A native, local-first file and application search palette for Windows and Linux.
 Rust + Slint, with a SQLite trigram index. No browser runtime or background network
 service. This is a first working release, not complete macOS Spotlight parity.
 
-Version 0.3.2 follows the macOS 26 Tahoe design supplied in the reference article:
+Version 0.3.3 follows the macOS 26 Tahoe design supplied in the reference article:
 a large search pill, four detached circular mode controls, translucent glass-style
 surfaces, soft selected rows, category chips and a single results list. Tab opens
 the optional detail preview. The panel is frameless, stays above normal windows
@@ -26,9 +26,22 @@ must be signed before normal Windows installation.
 
 Application results and their detail previews use native application icons.
 Linux reads each desktop entry's Icon field and resolves it through the selected
-icon theme (PNG/SVG/ICO/JPEG). Windows asks the Shell for the shortcut or executable
-icon. A neutral application-window icon is used when an icon cannot be loaded;
+icon theme (PNG/SVG/ICO/JPEG). Windows enumerates the registered AppsFolder catalog and uses the Shell image
+factory for packaged and desktop apps, with classic shortcut/executable fallback. A neutral application-window icon is used when an icon cannot be loaded;
 the Applications mode control uses a neutral grid.
+
+Matching apps appear before file results in All. App aliases such as `ms teams`,
+`Microsoft Teams` and `msteams` match the installed Teams entry. Windows also scans
+Start Menu shortcuts as a fallback, including uppercase .LNK extensions. The list
+shows up to 40 results; refine the query to find another app. The Windows catalog
+and apps-only matching pass are bounded at 4096. Portable apps without a Windows
+registration or shortcut are outside that discovery scope.
+
+A single click and Enter use the same activation callback. OS launch handoff runs
+on a separate worker with one pending request; it does not wait for the launched
+app to finish starting. Web results open in the OS default browser. Native errors
+and failing desktop launcher exits are shown in the launcher. Website/network
+availability and the browser's own startup time remain outside Lumen's control.
 
 Icons load on a separate sleeping worker so decoding does not hold up search.
 The cache is limited to 128 entries at 64×64 pixels (at most 2 MiB of cached pixel
@@ -37,6 +50,10 @@ cannot update new result rows. Reindex or restart refreshes the icon cache after
 an icon/theme change. Linux can explicitly select a theme with LUMEN_ICON_THEME.
 
 ## Build and run
+
+Quit the previous Lumen instance before trying a new build. Starting a second
+binary toggles the already running background instance; it does not replace it.
+You can verify the running version in About.
 
 Install stable Rust using https://rustup.rs.
 
@@ -71,8 +88,8 @@ application locations. First indexing can take time on a large home directory.
 | --- | --- |
 | Show or hide | Alt+Space, when available |
 | Desktop shortcut fallback | Bind `lumen --toggle` in OS keyboard settings |
-| Select a result | Up / Down, or click |
-| Open app, file, folder or web result | Enter, double-click, or Open |
+| Select a result for preview | Up / Down |
+| Open app, file, folder or web result | Enter, single click, or Open |
 | Copy calculation result | Enter or Copy |
 | Reveal a file | Ctrl+O or Reveal |
 | Copy path / URL / answer | Ctrl+Shift+C or Copy |
@@ -183,3 +200,18 @@ Original source is MIT licensed. Slint and other dependencies retain their own
 licenses. The included binaries use Slint's Royalty-free license with the AboutSlint
 widget accessible through About. Full dependency notices are included in
 THIRD_PARTY_NOTICES.txt.
+
+
+## App diagnostics
+
+`lumen --diagnose-apps /path/to/report.json` writes discovery and icon-test counts,
+plus any Teams display names and their icon status. It launches no app and works
+without opening or toggling the existing Lumen window. On Windows, supply a full
+report filename, for example:
+
+```powershell
+Start-Process -FilePath .\lumen.exe -Wait -ArgumentList "--diagnose-apps `"$PWD\lumen-app-report.json`""
+```
+
+The report contains application names, but no complete installed-app inventory or
+file contents. It can help investigate differences on an actual Windows machine.

@@ -99,3 +99,15 @@ MSIX/.deb packaging. Preserve the software renderer and bounded icon cache.
 Check initial geometry, repeated expand/collapse, child-focus Escape and actual
 outside clicks under a window manager. Keep Windows runtime verification and
 GitHub-hosted packaging runs explicitly separate from local Linux checks.
+
+
+## v0.3.3 app coverage and activation repair
+
+Use Windows' registered app catalog and Shell image/activation interfaces; keep
+Start Menu fallback and the bounded icon cache. Add app aliases and an apps-only
+matching pass, rank apps before files, and replace double-click activation with
+single click. Dispatch OS launch work away from the UI, report failures, and
+verify both input paths and default-browser URL handoff. Preserve the prior native
+Escape/outside dismissal, packages and automatic initial indexing. Include real
+Windows catalog/icon coverage in the existing CI tests; keep runtime evidence
+separate from Linux cross-builds and controlled URL receivers.
