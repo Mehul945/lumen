@@ -70,7 +70,7 @@ try:
     x('windowmove',window,144,100);x('windowfocus',window);x('mousemove',1100,735)
     recorder=subprocess.Popen(['ffmpeg','-y','-f','x11grab','-framerate','20','-video_size','1180x780','-i',env['DISPLAY'],'-c:v','libx264','-preset','ultrafast','-crf','20',str(out/'capture.mp4')],env=env,stdout=open(out/'ffmpeg.log','w'),stderr=subprocess.STDOUT)
     start=time.monotonic()
-    chapter('Lumen 0.3.2 • The Tahoe-inspired pill launcher and four detached modes',2)
+    chapter('Lumen 0.3.3 • The Tahoe-inspired pill launcher and four detached modes',2)
     snap('tahoe-launcher.png')
     chapter('Reposition • Drag the search icon to move the floating launcher')
     x('mousemove','--window',window,30,48);x('mousedown',1);time.sleep(.2);x('mousemove_relative','--',60,20);time.sleep(.5);x('mouseup',1)

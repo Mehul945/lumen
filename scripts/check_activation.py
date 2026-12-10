@@ -11,6 +11,7 @@ import time
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--binary',required=True,type=Path)
 parser.add_argument('--output',required=True,type=Path)
+parser.add_argument('--handoff-only',action='store_true',help='Use an explicitly labeled native URL receiver when the environment cannot run a browser')
 args=parser.parse_args()
 binary=str(args.binary.resolve());out=args.output.resolve();out.mkdir(parents=True,exist_ok=True)
 files=out/'files';files.mkdir(exist_ok=True)
@@ -20,6 +21,10 @@ data=out/'xdg-data';(data/'applications').mkdir(parents=True,exist_ok=True)
 browser=shlex.quote(os.environ.get('LUMEN_TEST_BROWSER_BINARY','/usr/bin/chromium'))
 wrapper=out/'browser-handler'
 wrapper.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{out / "browser-url.txt"}"\nexec {browser} --no-sandbox --disable-gpu --disable-dev-shm-usage --user-data-dir="{out / "browser-profile"}" "$@"\n')
+if args.handoff_only:
+    receiver=out/'url-receiver.py'
+    receiver.write_text('import tkinter as tk,sys\nr=tk.Tk();r.title("URL handoff test receiver");r.geometry("1000x250+90+240")\ntk.Label(r,text="Desktop URL handoff test receiver — not a web browser",font=("DejaVu Sans",18)).pack(pady=25)\ntk.Label(r,text=sys.argv[1],wraplength=960,font=("DejaVu Sans",14)).pack()\ntk.Label(r,text="Confirms the OS delivered this URL; internet navigation is not tested here.").pack(pady=25)\nr.bind("<Escape>",lambda event:r.destroy());r.mainloop()\n')
+    wrapper.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > "{out / "browser-url.txt"}"\nexec python3 {shlex.quote(str(receiver))} "$@"\n')
 wrapper.chmod(0o755)
 (data/'applications/lumen-test-browser.desktop').write_text(f'[Desktop Entry]\nType=Application\nName=Lumen test browser\nExec={wrapper} %u\nIcon=web-browser\nMimeType=x-scheme-handler/http;x-scheme-handler/https;\n')
 (config/'mimeapps.list').write_text('[Default Applications]\nx-scheme-handler/http=lumen-test-browser.desktop\nx-scheme-handler/https=lumen-test-browser.desktop\ntext/plain=org.xfce.mousepad.desktop\n')
@@ -63,11 +68,15 @@ try:
     query('Mousepad');snapshot('app-first.png')
     # One mouse release opens the first result. No double-click is sent.
     x('mousemove',400,290);x('mousedown',1);start=time.monotonic();x('mouseup',1)
+    until(lambda:not windows('^Lumen$'))
+    metrics['mouse_release_to_launcher_hidden_ms']=(time.monotonic()-start)*1000
     until(lambda:windows('Mousepad'))
     metrics['mouse_release_to_app_visible_ms']=(time.monotonic()-start)*1000
     assert not windows('^Lumen$');snapshot('single-click-open.png');time.sleep(.5);close_mousepad()
     checks.append('One click opens the matching app before a similarly named file')
-    query('Mousepad');start=time.monotonic();x('key','Return');until(lambda:windows('Mousepad'))
+    query('Mousepad');start=time.monotonic();x('key','Return');until(lambda:not windows('^Lumen$'))
+    metrics['enter_command_to_launcher_hidden_ms']=(time.monotonic()-start)*1000
+    until(lambda:windows('Mousepad'))
     metrics['enter_command_to_app_visible_ms']=(time.monotonic()-start)*1000
     close_mousepad();checks.append('Enter opens the same app through the same launch worker')
     query('? café & rust #1')
@@ -75,11 +84,15 @@ try:
     until(lambda:(out/'browser-url.txt').exists())
     url=(out/'browser-url.txt').read_text().strip()
     assert url=='https://duckduckgo.com/?q=caf%C3%A9%20%26%20rust%20%231',url
-    until(lambda:windows('chromium','--class'))
+    if args.handoff_only:until(lambda:windows('^URL handoff test receiver$'))
+    else:until(lambda:windows('chromium','--class'))
     snapshot('browser-handoff.png');time.sleep(1)
-    checks.append('Web result launches actual Chromium through the configured desktop handler with the correct encoded URL')
-    for wid in windows('chromium','--class'):
-        x('windowactivate','--sync',wid);x('key','ctrl+shift+w')
+    checks.append('Desktop test handler received the correct encoded URL; actual browser navigation not tested' if args.handoff_only else 'Web result launches actual Chromium through the configured desktop handler with the correct encoded URL')
+    if args.handoff_only:
+        for wid in windows('^URL handoff test receiver$'):x('windowactivate','--sync',wid);x('key','Escape')
+    else:
+        for wid in windows('chromium','--class'):
+            x('windowactivate','--sync',wid);x('key','ctrl+shift+w')
     time.sleep(.5)
     # A failing desktop handler must produce visible feedback, rather than vanish.
     wrapper.write_text('#!/bin/sh\nexit 3\n');wrapper.chmod(0o755)

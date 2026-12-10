@@ -10,7 +10,7 @@ use lumen::{
 use notify::{RecursiveMode, Watcher};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashSet,
     io::{Read, Write},
     net::{TcpListener, TcpStream},
@@ -169,6 +169,7 @@ fn ui_status(weak: &slint::Weak<AppWindow>, text: String) {
 }
 
 fn show_palette(ui: &AppWindow, center: bool) {
+    begin_presentation();
     // Reopen into one consistent launcher state, including after a focus dismissal.
     ui.set_query("".into());
     ui.set_filter("All".into());
@@ -200,6 +201,20 @@ fn show_palette(ui: &AppWindow, center: bool) {
     ui.invoke_focus_search();
 }
 
+fn begin_presentation() {
+    PRESENTATION.with(|v| v.set(v.get().wrapping_add(1)));
+    FOCUSED_PRESENTATION.with(|v| v.set(0));
+}
+
+fn show_launch_error(ui: &AppWindow, message: String) {
+    begin_presentation();
+    ui.set_notification(message.clone().into());
+    ui.set_status(message.into());
+    let _ = ui.show();
+    ui.window().with_winit_window(|w| w.focus_window());
+    ui.invoke_focus_search();
+}
+
 fn install_dismissal_handler(ui: &AppWindow) {
     // Native events catch Escape even when a settings input or button owns focus.
     // Focus loss is the desktop's outside-click signal; no global mouse polling.
@@ -211,13 +226,16 @@ fn install_dismissal_handler(ui: &AppWindow) {
         };
         let escape = matches!(event, WindowEvent::KeyboardInput { event, .. }
             if event.state == ElementState::Pressed && event.logical_key == Key::Named(NamedKey::Escape));
-        let lost_focus = matches!(event, WindowEvent::Focused(false));
+        let epoch=PRESENTATION.with(Cell::get);
+        if matches!(event,WindowEvent::Focused(true)) {FOCUSED_PRESENTATION.with(|v|v.set(epoch));}
+        let lost_focus = matches!(event, WindowEvent::Focused(false)) && FOCUSED_PRESENTATION.with(|v|v.replace(0)==epoch);
+
         if escape || lost_focus {
             let weak = weak.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {
                     let still_unfocused = ui.window().with_winit_window(|w| !w.has_focus()).unwrap_or(true);
-                    if escape || still_unfocused { ui.invoke_dismiss(); }
+                    if escape || (PRESENTATION.with(Cell::get)==epoch && still_unfocused) { ui.invoke_dismiss(); }
                 }
             });
         }
@@ -616,7 +634,11 @@ fn flush(
     refresh(pending, generation, weak);
 }
 
-thread_local! { static RESULTS: RefCell<Vec<Hit>> = const { RefCell::new(Vec::new()) }; }
+thread_local! {
+    static RESULTS: RefCell<Vec<Hit>> = const { RefCell::new(Vec::new()) };
+    static PRESENTATION: Cell<u64> = const { Cell::new(0) };
+    static FOCUSED_PRESENTATION: Cell<u64> = const { Cell::new(0) };
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let command_args: Vec<String> = std::env::args().collect();
@@ -719,21 +741,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(h)=RESULTS.with(|r|r.borrow().get(i.max(0) as usize).cloned()){let _=t.try_send(Work::Preview(h,g.load(Ordering::Relaxed)));}
         else if let Some(ui)=weak.upgrade(){ui.set_preview_title("No matching items".into());ui.set_preview_path("".into());ui.set_preview_body("Try fewer letters, another filter, or choose a folder in Settings.\n\nExamples:\n  budget\n  24 * 7\n  10 km to mi\n  ? rust documentation".into());}
     });
-    let (launch_tx, launch_rx) = mpsc::sync_channel::<(Hit, bool)>(1);
+    let (launch_tx, launch_rx) = mpsc::sync_channel::<(Hit, bool, u64)>(1);
     let weak = ui.as_weak();
     let used = tx.clone();
+    let current_query = generation.clone();
     std::thread::Builder::new()
         .name("lumen-launch".into())
         .spawn(move || {
-            for (hit, reveal) in launch_rx {
+            for (hit, reveal, query_version) in launch_rx {
+                let query = current_query.clone();
+                let immediate_query = current_query.clone();
                 let weak_error = weak.clone();
                 let report = move |message: String| {
                     let _ = weak_error.upgrade_in_event_loop(move |ui| {
-                        ui.set_notification(message.clone().into());
-                        ui.set_status(message.into());
-                        let _ = ui.show();
-                        ui.window().with_winit_window(|w| w.focus_window());
-                        ui.invoke_focus_search();
+                        if query.load(Ordering::Relaxed) == query_version {
+                            show_launch_error(&ui, message);
+                        }
                     });
                 };
                 match actions::open_monitored(&hit, reveal, report) {
@@ -744,11 +767,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                     Err(message) => {
                         let _ = weak.upgrade_in_event_loop(move |ui| {
-                            ui.set_notification(message.clone().into());
-                            ui.set_status(message.into());
-                            let _ = ui.show();
-                            ui.window().with_winit_window(|w| w.focus_window());
-                            ui.invoke_focus_search();
+                            if immediate_query.load(Ordering::Relaxed) == query_version {
+                                show_launch_error(&ui, message);
+                            }
                         });
                     }
                 }
@@ -757,6 +778,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .expect("start application launch worker");
     for action in 0..3 {
         let launcher = launch_tx.clone();
+        let launch_generation = generation.clone();
         let weak = ui.as_weak();
         let t = tx.clone();
         let callback = move |i: i32| {
@@ -809,7 +831,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return;
             }
             if action < 2 && !matches!(h.kind.as_str(), "Answer" | "Clipboard") {
-                match launcher.try_send((h, action == 1)) {
+                match launcher.try_send((h, action == 1, launch_generation.load(Ordering::Relaxed)))
+                {
                     Ok(()) => {
                         if let Some(ui) = weak.upgrade() {
                             let _ = ui.hide();
