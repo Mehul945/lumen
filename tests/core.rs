@@ -143,16 +143,15 @@ fn live_creation_rename_deletion_and_rebuild() {
     f.file("Reports/Annual.txt", "report");
     index.update_path(&f.0, &f.0.join("Reports")).unwrap();
     assert_eq!(index.search("Annual", "File").unwrap().len(), 1);
-    std::fs::rename(
-        f.0.join("Reports/Annual.txt"),
-        f.0.join("Reports/Revised.txt"),
-    )
-    .unwrap();
+    // Native separators, as watcher events deliver them (a "/" join on
+    // Windows would not match the indexed "\" path).
+    let reports = f.0.join("Reports");
+    std::fs::rename(reports.join("Annual.txt"), reports.join("Revised.txt")).unwrap();
     index
-        .update_path(&f.0, &f.0.join("Reports/Annual.txt"))
+        .update_path(&f.0, &reports.join("Annual.txt"))
         .unwrap();
     index
-        .update_path(&f.0, &f.0.join("Reports/Revised.txt"))
+        .update_path(&f.0, &reports.join("Revised.txt"))
         .unwrap();
     assert!(index.search("Annual", "File").unwrap().is_empty());
     assert_eq!(index.search("Revised", "File").unwrap().len(), 1);
