@@ -3,11 +3,12 @@ use i_slint_backend_winit::WinitWindowAccessor;
 use lumen::{
     actions,
     engine::{Hit, Index},
+    icons::{IconCache, IconPixels, ICON_SIZE},
     quick,
     settings::{self, Settings},
 };
 use notify::{RecursiveMode, Watcher};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::{
     cell::RefCell,
     collections::HashSet,
@@ -34,6 +35,100 @@ enum Work {
     RefreshClipboard,
 }
 type Pending = Arc<Mutex<Option<(String, String, u64)>>>;
+
+struct IconBatch {
+    apps: Vec<(usize, String)>,
+    generation: u64,
+}
+#[derive(Clone)]
+struct IconRequests {
+    pending: Arc<Mutex<Option<IconBatch>>>,
+    wake: SyncSender<()>,
+    epoch: Arc<AtomicU64>,
+}
+impl IconRequests {
+    fn start(weak: slint::Weak<AppWindow>, generation: Arc<AtomicU64>) -> Self {
+        let pending = Arc::new(Mutex::new(None::<IconBatch>));
+        let slot = pending.clone();
+        let epoch = Arc::new(AtomicU64::new(0));
+        let revision = epoch.clone();
+        let (wake, rx) = mpsc::sync_channel(1);
+        std::thread::Builder::new()
+            .name("lumen-icons".into())
+            .spawn(move || {
+                let mut cache = IconCache::default();
+                let mut cache_revision = 0;
+                while rx.recv().is_ok() {
+                    let request = slot.lock().unwrap().take();
+                    let Some(batch) = request else {
+                        continue;
+                    };
+                    let current = revision.load(Ordering::Relaxed);
+                    if current != cache_revision {
+                        cache.clear();
+                        cache_revision = current;
+                    }
+                    for (index, path) in batch.apps {
+                        if generation.load(Ordering::Relaxed) != batch.generation {
+                            break;
+                        }
+                        let Some(pixels) = cache.load(std::path::Path::new(&path)) else {
+                            continue;
+                        };
+                        let gen = generation.clone();
+                        let g = batch.generation;
+                        let _ = weak.upgrade_in_event_loop(move |ui| {
+                            if gen.load(Ordering::Relaxed) != g {
+                                return;
+                            }
+                            let matches = RESULTS.with(|r| {
+                                r.borrow()
+                                    .get(index)
+                                    .is_some_and(|h| h.kind == "App" && h.path == path)
+                            });
+                            if !matches {
+                                return;
+                            }
+                            let model = ui.get_results();
+                            if let Some(rows) =
+                                model.as_any().downcast_ref::<VecModel<SearchItem>>()
+                            {
+                                if let Some(mut row) = rows.row_data(index) {
+                                    row.native_icon = icon_image(&pixels);
+                                    row.has_native_icon = true;
+                                    rows.set_row_data(index, row);
+                                }
+                            }
+                        });
+                    }
+                }
+            })
+            .expect("start application icon worker");
+        Self {
+            pending,
+            wake,
+            epoch,
+        }
+    }
+    fn submit(&self, apps: Vec<(usize, String)>, generation: u64) {
+        if apps.is_empty() {
+            return;
+        }
+        *self.pending.lock().unwrap() = Some(IconBatch { apps, generation });
+        let _ = self.wake.try_send(());
+    }
+    fn invalidate(&self) {
+        self.epoch.fetch_add(1, Ordering::Relaxed);
+    }
+}
+fn icon_image(pixels: &IconPixels) -> slint::Image {
+    let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+        &pixels.rgba,
+        ICON_SIZE,
+        ICON_SIZE,
+    );
+    slint::Image::from_rgba8_premultiplied(buffer)
+}
 
 fn result_subtitle(hit: &Hit) -> String {
     if !matches!(hit.kind.as_str(), "File" | "Folder") {
@@ -134,6 +229,7 @@ fn start_worker(
     pending: Pending,
     generation: Arc<AtomicU64>,
     initial: Settings,
+    icon_requests: IconRequests,
 ) {
     std::thread::spawn(move || {
         let dir = settings::data_dir();
@@ -231,6 +327,8 @@ fn start_worker(
                         let elapsed = start.elapsed().as_secs_f64() * 1000.0;
                         let total = index.count();
                         let gen = generation.clone();
+                        let load_icons = !(query.trim().is_empty() && filter == "All");
+                        let icon_dispatch = icon_requests.clone();
                         let _ = weak.upgrade_in_event_loop(move |ui| {
                             if gen.load(Ordering::Relaxed) != g {
                                 return;
@@ -270,6 +368,8 @@ fn start_worker(
                                         section: section.into(),
                                         offset: row_offset,
                                         shortcut: quick::action_key(&h.path).into(),
+                                        native_icon: slint::Image::default(),
+                                        has_native_icon: false,
                                     }
                                 })
                                 .collect::<Vec<_>>();
@@ -283,7 +383,17 @@ fn start_worker(
                                 )
                                 .into(),
                             );
+                            let apps = if load_icons {
+                                hits.iter()
+                                    .enumerate()
+                                    .filter(|(_, h)| h.kind == "App")
+                                    .map(|(i, h)| (i, h.path.clone()))
+                                    .collect()
+                            } else {
+                                Vec::new()
+                            };
                             RESULTS.with(|r| *r.borrow_mut() = hits);
+                            icon_dispatch.submit(apps, g);
                             ui.invoke_choose(0);
                         });
                     }
@@ -371,12 +481,14 @@ fn start_worker(
                         }
                     }
                     config = next;
+                    icon_requests.invalidate();
                     watch_ok = watch_tree(&mut watcher, &config.root, &mut watched);
                     rebuild(&mut index, &config.root);
                     dirty.clear();
                     refresh(&pending, &generation, &weak);
                 }
                 Work::Reindex => {
+                    icon_requests.invalidate();
                     rebuild(&mut index, &config.root);
                     refresh(&pending, &generation, &weak);
                 }
@@ -471,7 +583,7 @@ thread_local! { static RESULTS: RefCell<Vec<Hit>> = const { RefCell::new(Vec::ne
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     if std::env::args().any(|a| a == "--help") {
-        println!("Lumen 0.3.0\nNative local search. Alt+Space opens/hides.\n--toggle: toggle existing instance\n--root PATH: select indexed folder\nLUMEN_DATA_DIR: override settings/index directory");
+        println!("Lumen 0.3.1\nNative local search. Alt+Space opens/hides.\n--toggle: toggle existing instance\n--root PATH: select indexed folder\nLUMEN_DATA_DIR: override settings/index directory");
         return Ok(());
     }
     let listener = match TcpListener::bind("127.0.0.1:38471") {
@@ -525,6 +637,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     let pending: Pending = Arc::new(Mutex::new(None));
     let generation = Arc::new(AtomicU64::new(0));
+    let icon_requests = IconRequests::start(ui.as_weak(), generation.clone());
     let (tx, rx) = mpsc::sync_channel(64);
     let weak = ui.as_weak();
     let p = pending.clone();
@@ -704,7 +817,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "Shortcut unavailable: bind `lumen --toggle` in desktop keyboard settings".into(),
         );
     }
-    start_worker(ui.as_weak(), tx, rx, pending, generation, config);
+    start_worker(
+        ui.as_weak(),
+        tx,
+        rx,
+        pending,
+        generation,
+        config,
+        icon_requests,
+    );
     ui.invoke_search("".into(), "All".into());
     show_palette(&ui, true);
     slint::run_event_loop_until_quit()?;

@@ -1,9 +1,11 @@
 import { LineEdit, Button, ScrollView, AboutSlint } from "std-widgets.slint";
-export struct SearchItem { title: string, subtitle: string, kind: string, glyph: string, section: string, offset: int, shortcut: string }
+export struct SearchItem { title: string, subtitle: string, kind: string, glyph: string, section: string, offset: int, shortcut: string, native-icon: image, has-native-icon: bool }
 
 component ItemIcon inherits Image {
     in property <string> kind;
-    source: kind == "App" ? @image-url("icons/app.svg") : kind == "Folder" ? @image-url("icons/folder.svg") : kind == "Answer" ? @image-url("icons/calculator.svg") : kind == "Web" ? @image-url("icons/web.svg") : kind == "Clipboard" ? @image-url("icons/launch-clipboard.svg") : kind == "Action" ? @image-url("icons/launch-actions.svg") : @image-url("icons/document.svg");
+    in property <image> native-icon;
+    in property <bool> has-native-icon: false;
+    source: kind == "App" && has-native-icon ? native-icon : kind == "App" ? @image-url("icons/app.svg") : kind == "Folder" ? @image-url("icons/folder.svg") : kind == "Answer" ? @image-url("icons/calculator.svg") : kind == "Web" ? @image-url("icons/web.svg") : kind == "Clipboard" ? @image-url("icons/launch-clipboard.svg") : kind == "Action" ? @image-url("icons/launch-actions.svg") : @image-url("icons/document.svg");
     image-fit: contain;
 }
 component GlassSurface inherits Rectangle {
@@ -179,7 +181,7 @@ export component AppWindow inherits Window {
                             for item[i] in root.results: Rectangle {
                                 height: 72px; border-radius: 24px;
                                 background: root.selected == i ? #668b9633 : row.has-hover ? #ffffff45 : transparent;
-                                ItemIcon { x: 16px; y: 16px; width: 40px; height: 40px; kind: item.kind; }
+                                ItemIcon { x: 16px; y: 16px; width: 40px; height: 40px; kind: item.kind; native-icon: item.native-icon; has-native-icon: item.has-native-icon; }
                                 Text { x: 72px; y: 12px; width: parent.width - 144px; height: 24px; text: item.title; color: #253035; font-size: 17px; overflow: elide; vertical-alignment: center; }
                                 Text {
                                     x: 72px; y: 39px; width: parent.width - 144px; height: 20px;
@@ -204,7 +206,7 @@ export component AppWindow inherits Window {
                 if root.detail-open: Rectangle {
                     VerticalLayout {
                         padding: 24px; spacing: 12px;
-                        ItemIcon { height: 52px; kind: root.selected-kind; }
+                        ItemIcon { height: 52px; kind: root.selected-kind; native-icon: root.results[max(0,root.selected)].native-icon; has-native-icon: root.results[max(0,root.selected)].has-native-icon; }
                         Text { text: root.preview-title; color: #253035; font-size: root.selected-kind == "Answer" ? 32px : 19px; font-weight: 600; horizontal-alignment: center; wrap: word-wrap; }
                         Text { text: root.selected-kind == "Clipboard" ? "Current text clipboard" : root.selected-kind == "App" ? "Application" : root.preview-path; color: #819298; font-size: 10px; horizontal-alignment: center; wrap: char-wrap; max-height: 40px; overflow: elide; }
                         Rectangle { height: 1px; background: #8aabb326; }
@@ -233,7 +235,7 @@ export component AppWindow inherits Window {
                 }
             }
             if root.about-open: Rectangle {
-                VerticalLayout { padding: 32px; spacing: 18px; Text { text: "Lumen 0.3.0"; font-size: 26px; font-weight: 600; color: #253035; horizontal-alignment: center; } Text { text: "Local file and app search.\nOriginal source licensed under MIT."; color: #819298; horizontal-alignment: center; } AboutSlint { } QuietButton { label: "Done"; clicked => { root.about-open = false; input.focus(); } } }
+                VerticalLayout { padding: 32px; spacing: 18px; Text { text: "Lumen 0.3.1"; font-size: 26px; font-weight: 600; color: #253035; horizontal-alignment: center; } Text { text: "Local file and app search.\nOriginal source licensed under MIT."; color: #819298; horizontal-alignment: center; } AboutSlint { } QuietButton { label: "Done"; clicked => { root.about-open = false; input.focus(); } } }
             }
             if root.expanded: Rectangle {
                 height: 32px;
