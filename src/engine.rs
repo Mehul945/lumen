@@ -56,7 +56,9 @@ impl Index {
             |r| r.get::<_, i64>(0).map(|n| n > 0),
         )?;
         if !has_fold {
-            conn.execute_batch("ALTER TABLE entries ADD COLUMN name_fold TEXT NOT NULL DEFAULT '';")?;
+            conn.execute_batch(
+                "ALTER TABLE entries ADD COLUMN name_fold TEXT NOT NULL DEFAULT '';",
+            )?;
         }
         conn.execute_batch(
             "CREATE INDEX IF NOT EXISTS entries_fold ON entries(name_fold COLLATE NOCASE);",
