@@ -4,7 +4,7 @@ A native, local-first file and application search palette for Windows and Linux.
 Rust + Slint, with a SQLite trigram index. No browser runtime or background network
 service. This is a first working release, not complete macOS Spotlight parity.
 
-Version 0.3.1 follows the macOS 26 Tahoe design supplied in the reference article:
+Version 0.3.2 follows the macOS 26 Tahoe design supplied in the reference article:
 a large search pill, four detached circular mode controls, translucent glass-style
 surfaces, soft selected rows, category chips and a single results list. Tab opens
 the optional detail preview. The panel is frameless, stays above normal windows
@@ -13,6 +13,16 @@ opens with Ctrl+, or the sliders icon. Rounded transparency depends on desktop
 compositing; cached SVG surfaces and static shadows add no continuous blur pass.
 On Wayland, client window positioning is compositor-controlled; centering and
 dragging may be constrained by that compositor.
+
+A single Escape dismisses the whole launcher, including settings, About and the
+preview. Clicking another application (losing window focus) also dismisses it.
+Reopening starts with an empty compact search bar. Windows uses complete
+event-driven software paints to avoid stale transparent fragments after native
+window invalidation; Linux keeps partial rendering. No idle redraw timer is used.
+
+For GitHub Actions builds of Windows MSIX and Ubuntu .deb packages, see
+[PACKAGING.md](PACKAGING.md). MSIX signing is optional in CI; unsigned MSIX output
+must be signed before normal Windows installation.
 
 Application results and their detail previews use native application icons.
 Linux reads each desktop entry's Icon field and resolves it through the selected

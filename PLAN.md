@@ -89,3 +89,13 @@ threads, bound the cache, reject obsolete result updates, and release OS handles
 Ship refreshed Linux/Windows builds, a native recording and measurements. Native
 Linux checks, 13 tests and Linux/Windows-target lint checks pass; Windows runtime
 acceptance remains open. See CHANGES-v0.3.1.md and measurements/v0.3.1/.
+
+## v0.3.2 Windows repair and installers
+
+Treat the user's two photos as evidence of partial/stale Windows presentation,
+with separate dismissal problems. Add event-driven full Windows repaint/present,
+native Escape and focus-loss dismissal, compact reopen state, and automated
+MSIX/.deb packaging. Preserve the software renderer and bounded icon cache.
+Check initial geometry, repeated expand/collapse, child-focus Escape and actual
+outside clicks under a window manager. Keep Windows runtime verification and
+GitHub-hosted packaging runs explicitly separate from local Linux checks.

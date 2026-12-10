@@ -174,3 +174,43 @@ headless X11 samples, not battery-life or production Windows measurements. The
 initial below-50-MiB RSS target remains unmet. Earlier 100k-file search benchmarks
 are historical; they were not rerun for this icon-only change. The separate icon
 worker does not change the SQLite search query path.
+
+
+## Version 0.3.2 dismissal, repaint and packaging
+
+- Rust: 13 tests passed, formatting passed, native and Windows-target Clippy with
+  warnings denied passed; both optimized Linux/Windows GNU x86_64 builds passed.
+- Python: 3 package staging tests passed, checking manifest identity/version,
+  XML escaping, executable/assets/license inclusion, PNG dimensions, rejection of
+  invalid inputs and preservation of an existing staging directory.
+- Actionlint 1.7.12 accepted `.github/workflows/packages.yml` without findings.
+- Real optimized Linux UI under X11/Xvfb, Openbox and xcompmgr passed 8 desktop
+  checks: initial geometry, 8 expand/collapse cycles, internal clicks, Escape from
+  preview/settings input/About, outside clicks in compact and expanded states,
+  and working search/icons after reopening. An isolated WM configuration leaves
+  Alt+Space available to Lumen. The test waits for asynchronous window transitions
+  instead of assuming debug rendering completes within 100–200 ms.
+- The full optimized desktop exercise passed its 9 existing checks and was
+  refreshed for the new Escape/reopen semantics. The recording appends the native
+  dismissal checks. No simulated UI or generated screenshots are used.
+- The new Windows path renders and presents complete requested software frames;
+  the code compiles for Windows, but the visual repair in the user's photographs
+  remains unverified on their Windows desktop. Linux tests cannot prove that fix.
+- MSIX staging is tested here. Windows SDK MakeAppx validation, signing and actual
+  installation must run on Windows. No GitHub-hosted workflow run has been claimed;
+  this project has no configured Git remote in this environment.
+
+The refreshed small-index Linux exercise measured 57.96 MiB hidden RSS, zero CPU
+clock ticks during a 5.00-second hidden sample, and 19.75 ms IPC show-to-visible.
+These short measurements do not establish battery life or Windows resource use.
+The original below-50-MiB RSS target remains unmet. Full Windows paints increase
+visible per-frame work and add no idle repaint timer; Linux retains partial paints.
+
+The local .deb is built with explicit conservative shlibs overrides because this
+minimal development image lacks dpkg ownership/symbol metadata for its system
+libc/libgcc files. ELF inspection verifies a maximum GLIBC requirement of 2.39;
+libc6 >= 2.39 and libgcc-s1 >= 4.2 are declared along with dynamically loaded
+X11/Wayland/font dependencies, fonts, theme and xdg-utils. The GitHub Ubuntu job
+uses its normal dpkg database instead, builds on Ubuntu 24.04, then installs and
+checks the package. Local package content/extraction tests are separate from an
+actual Ubuntu installation, which has not run in this environment.

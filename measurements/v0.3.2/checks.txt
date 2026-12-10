@@ -1,0 +1,91 @@
+## dismissal-fmt.log
+
+
+## dismissal-native.log
+   Compiling i-slint-backend-winit v1.9.2 (/workspace/scratch/941e0f9f32b9/lumen/vendor/i-slint-backend-winit)
+   Compiling lumen v0.3.2 (/workspace/scratch/941e0f9f32b9/lumen)
+   Compiling i-slint-backend-selector v1.9.2
+   Compiling slint v1.9.2
+    Finished `release` profile [optimized] target(s) in 1m 24s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+
+
+## dismissal-windows.log
+    Blocking waiting for file lock on build directory
+   Compiling i-slint-backend-winit v1.9.2 (/workspace/scratch/941e0f9f32b9/lumen/vendor/i-slint-backend-winit)
+   Compiling lumen v0.3.2 (/workspace/scratch/941e0f9f32b9/lumen)
+   Compiling i-slint-backend-selector v1.9.2
+   Compiling slint v1.9.2
+    Finished `release` profile [optimized] target(s) in 2m 10s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+
+
+## dismissal-test.log
+   Compiling lumen v0.3.2 (/workspace/scratch/941e0f9f32b9/lumen)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.82s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+     Running unittests src/lib.rs (lumen/target/debug/build/lumen/c0bc8469adabb498/out/lumen-c0bc8469adabb498)
+
+running 3 tests
+test icons::tests::windows_composites_preserve_alpha_and_channel_order ... ok
+test icons::tests::negative_cache_is_bounded_and_resettable ... ok
+test icons::tests::desktop_entry_uses_main_icon_and_decodes_native_formats ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running unittests src/main.rs (lumen/target/debug/build/lumen/0cf0779d3bddffc0/out/lumen-0cf0779d3bddffc0)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running tests/core.rs (lumen/target/debug/build/lumen/b47ee376c7cb553e/out/core-b47ee376c7cb553e)
+
+running 10 tests
+test arithmetic_conversions_and_safe_limits ... ok
+test current_clipboard_view_filters_text_without_creating_history ... ok
+test local_action_keys_are_explicit_and_exact_matches_rank_first ... ok
+test live_creation_rename_deletion_and_rebuild ... ok
+test does_not_follow_symlinks ... ok
+test preview_is_bounded_and_binary_is_not_decoded ... ok
+test ranking_fuzzy_filters_and_usage ... ok
+test invalid_root_does_not_destroy_existing_index ... ok
+test persistence_exclusions_and_literal_sql_characters ... ok
+test exact_prefix_is_not_lost_behind_large_substring_candidate_set ... ok
+
+test result: ok. 10 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+
+   Doc-tests lumen
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+
+## dismissal-clippy.log
+   Compiling lumen v0.3.2 (/workspace/scratch/941e0f9f32b9/lumen)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.62s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+
+
+## dismissal-windows-clippy.log
+   Compiling lumen v0.3.2 (/workspace/scratch/941e0f9f32b9/lumen)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.01s
+warning: the following packages contain code that will be rejected by a future version of Rust: nom v1.2.4
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+
+
+## packaging-tests.log
+...
+----------------------------------------------------------------------
+Ran 3 tests in 0.057s
+
+OK
+
+
+## package-workflow-lint.log
