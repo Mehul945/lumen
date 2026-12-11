@@ -68,11 +68,22 @@ pub fn applications() -> windows::core::Result<Vec<(String, PathBuf)>> {
     }
 }
 
+fn parsing_name(target: &str) -> String {
+    let Some(id) = target.strip_prefix(ITEM_PREFIX) else {
+        return target.to_owned();
+    };
+    // AppsFolder's SIGDN_DESKTOPABSOLUTEPARSING can return a bare AppUserModelID
+    // for packaged apps. It is only meaningful inside AppsFolder, even though
+    // desktop apps can return an absolute filesystem or Shell namespace path.
+    if std::path::Path::new(id).is_absolute() || id.starts_with("::") || id.starts_with("shell:") {
+        id.to_owned()
+    } else {
+        format!("shell:AppsFolder\\{id}")
+    }
+}
+
 unsafe fn item(target: &str) -> windows::core::Result<IShellItem> {
-    SHCreateItemFromParsingName(
-        &HSTRING::from(target.strip_prefix(ITEM_PREFIX).unwrap_or(target)),
-        None,
-    )
+    SHCreateItemFromParsingName(&HSTRING::from(parsing_name(target)), None)
 }
 
 pub fn open(target: &str) -> Result<(), String> {
@@ -126,6 +137,54 @@ pub fn icon(target: &str) -> Option<crate::icons::IconPixels> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn packaged_app_ids_are_resolved_in_apps_folder() {
+        assert_eq!(
+            super::parsing_name("shellitem:Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"),
+            "shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App"
+        );
+        for target in [
+            "C:\\Apps\\example.exe",
+            "shell:AppsFolder",
+            "https://example.com",
+        ] {
+            assert_eq!(super::parsing_name(target), target);
+        }
+        for id in [
+            "C:\\Apps\\example.exe",
+            "::{1234}\\item",
+            "shell:AppsFolder\\item",
+        ] {
+            assert_eq!(super::parsing_name(&format!("shellitem:{id}")), id);
+        }
+    }
+
+    #[test]
+    fn registered_packaged_apps_resolve_and_supply_icons() {
+        let apps = super::applications().expect("Windows AppsFolder must be enumerable");
+        // The previous catalog test could pass using only desktop app icons,
+        // masking broken resolution of every packaged AppUserModelID.
+        for (name, target) in apps.iter().filter(|(_, path)| {
+            let target = path.to_string_lossy();
+            target.starts_with(super::ITEM_PREFIX) && target.contains('!')
+        }) {
+            let _com = super::Apartment::enter().unwrap();
+            unsafe {
+                super::item(&target.to_string_lossy())
+                    .unwrap_or_else(|e| panic!("Cannot resolve packaged app {name}: {e}"));
+            }
+        }
+        if let Some((_, target)) = apps.iter().find(|(_, path)| {
+            path.to_string_lossy()
+                .contains("Microsoft.WindowsCalculator_")
+        }) {
+            assert!(
+                super::icon(&target.to_string_lossy()).is_some(),
+                "Calculator must supply a native icon"
+            );
+        }
+    }
+
     #[test]
     fn windows_registered_catalog_and_native_icon_work_without_start_menu_scanning() {
         let apps = super::applications().expect("Windows AppsFolder must be enumerable");

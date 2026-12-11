@@ -1,5 +1,9 @@
 # Lumen 0.3.3 — Windows apps, web handoff and single-click launch
 
+- Resolve bare packaged AppUserModelIDs within `shell:AppsFolder` before native
+  launch and icon extraction. Windows can return these IDs even when an absolute
+  parsing name is requested; interpreting them as paths prevented apps such as
+  Calculator, Notepad and Teams from opening or showing their icons.
 - Enumerate Windows' registered AppsFolder catalog so packaged apps such as modern
   Microsoft Teams can appear without a physical Start Menu shortcut. Retain a
   case-insensitive Start Menu shortcut scan as a fallback.
